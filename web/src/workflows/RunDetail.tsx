@@ -6,7 +6,7 @@ import { Icon } from "./icons";
 import { OverflowMenu, type MenuItem } from "./OverflowMenu";
 import { RedoCard } from "./RedoCard";
 import { RunChat } from "./RunChat";
-import { StepRail } from "./StepRail";
+import { Handover, StepRail } from "./StepRail";
 import { stepsForAttempt } from "./redoPlan";
 import {
   CONFIRM_MESSAGES,
@@ -15,6 +15,7 @@ import {
   RUN_STATE_TEXT,
   STATUS_META,
   canStopRun,
+  handoverFor,
   headerToggle,
   isFinished,
   stateBanner,
@@ -49,12 +50,14 @@ function TranscriptLine({ text }: { text: string }) {
   );
 }
 
-/** The shown step, live (full layout third column): header with the Agent / Output / Diff tabs, the body, then the chat footer. */
+/** The shown step, live (full layout third column): header with the Agent / Output / Diff tabs, the body (a review step leads with the handed-over result), then the chat footer. */
 function LiveView({ run, workflow, step, footer }: { run: Run; workflow: WorkflowDef; step: StepRecord | undefined; footer: ReactNode }) {
   const [tab, setTab] = useState<LiveTab>("agent");
   const stepIndex = workflow.steps.findIndex((s) => s.id === step?.stepId);
   const def = workflow.steps[stepIndex];
-    const sub = [`workflow/${run.id}`, step?.diffStat].filter(Boolean).join(" · ");
+  const handedOver = step ? handoverFor(run, workflow, run.steps.indexOf(step)) : null;
+  const handover = handedOver && <Handover result={handedOver} className="wf-live-handover" testId="live-handover" />;
+  const sub = [`workflow/${run.id}`, step?.diffStat].filter(Boolean).join(" · ");
   return (
     <div className="wf-live" data-testid="live-view">
       <div className="wf-live-head">
@@ -77,12 +80,16 @@ function LiveView({ run, workflow, step, footer }: { run: Run; workflow: Workflo
         ) : tab === "agent" ? (
           <>
             {def.prompt && <div className="live-line" data-tone="prompt">{`> ${resolvedPrompt(workflow, def, run).split("\n")[0]}`}</div>}
+            {handover}
             {step.output.split("\n").map((line, i) => (
               <TranscriptLine key={i} text={line} />
             ))}
           </>
         ) : tab === "output" ? (
-          <pre className="workflow-output-text">{step.output || "No output yet."}</pre>
+          <>
+            {handover}
+            {step.output ? <pre className="workflow-output-text">{step.output}</pre> : !handover && <pre className="workflow-output-text">No output yet.</pre>}
+          </>
         ) : (
           <p className="workflow-diffstat">{step.diffStat ?? "No changes yet."}</p>
         )}
@@ -292,7 +299,7 @@ export function RunDetail({
         </div>
         {!full && chat}
       </div>
-      {full && <LiveView run={run} workflow={workflow} step={shownStep} footer={chat} />}
+      {full && <LiveView run={viewRun} workflow={workflow} step={shownStep} footer={chat} />}
       {confirm === "restart" && (
         <ConfirmDialog
           label="Restart run"

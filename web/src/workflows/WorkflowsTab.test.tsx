@@ -290,4 +290,18 @@ describe("WorkflowsTab responsive layout", () => {
     fireEvent.click(screen.getByTestId("live-tab-diff"));
     expect(screen.getByTestId("live-tab-diff")).toHaveAttribute("aria-selected", "true");
   });
+
+  it("shows a review step's handed-over result in the live Output view, not the card", async () => {
+    const client = setup();
+    await startRun(client);
+    act(() => observe?.(1200));
+    act(() => client.workflowEngine.advance("run1"));
+    act(() => client.workflowEngine.advance("run1"));
+    await waitFor(() => expect(screen.getByTestId("run-state")).toHaveTextContent("Needs you"));
+
+    fireEvent.click(screen.getByTestId("live-tab-output"));
+
+    expect(within(screen.getByTestId("live-view")).getByTestId("live-handover")).toHaveTextContent("Result from implement");
+    expect(screen.queryByTestId("handover-review")).toBeNull();
+  });
 });

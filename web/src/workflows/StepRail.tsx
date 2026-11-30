@@ -8,6 +8,8 @@ import {
   ACTION_LABEL,
   betweenLabel,
   canOpenAgent,
+  handoverFor,
+  type HandoverResult,
   resolvedPrompt,
   resumesChip,
   sessionBadge,
@@ -15,6 +17,7 @@ import {
   showBreakpointToggle,
   stepActions,
   stepModeLabel,
+  summaryLine,
   type StepAction,
 } from "./runControls";
 import type { WorkflowActions } from "./workflowStore";
@@ -123,21 +126,14 @@ function StepControls({
   );
 }
 
-/** First non-empty line of a step's output, the one-line summary a finished card shows. */
-function summaryLine(output: string): string {
-  return output.split("\n").map((l) => l.trim()).find((l) => l && !l.startsWith("---")) ?? "";
-}
-
-/** What the nearest earlier finished agent step produced, for the review step that follows it. */
-function previousResult(run: Run, workflow: WorkflowDef, index: number): { slug: string; text: string } | null {
-  for (let i = index - 1; i >= 0; i--) {
-    const record = run.steps[i];
-    const def = workflow.steps.find((s) => s.id === record.stepId);
-    if (record.status === "skipped" || def?.kind !== "agent") continue;
-    const text = record.result?.trim() || (record.status === "done" ? summaryLine(record.output) : "");
-    return text ? { slug: def.slug, text } : null;
-  }
-  return null;
+/** A review step's handed-over result as "Result from <slug>" plus its text; the live view passes its own wrapper class. */
+export function Handover({ result, className = "step-handover", testId }: { result: HandoverResult; className?: string; testId: string }) {
+  return (
+    <div className={className} data-testid={testId}>
+      <span className="step-handover-title">{`Result from ${result.slug}`}</span>
+      <pre className="step-handover-text">{result.text}</pre>
+    </div>
+  );
 }
 
 /** The last few output lines of the running step, shown inline on its card. */
@@ -165,7 +161,7 @@ export function StepRail({
   readOnly?: boolean;
   /** While a redo card is open, the step it would restart from; that row and later ones will rerun. */
   rerunFrom?: string | null;
-  /** The expanded card carries the step output (off when a live view already shows it). */
+  /** The expanded card carries the step output and a review step's handed-over result (off when a live view already shows them). */
   showOutput?: boolean;
 }) {
   const agentClient = useOptionalAgentClient();
@@ -205,7 +201,7 @@ export function StepRail({
             : undefined;
         const yours = def?.kind === "review";
         const summary = step.status === "done" ? summaryLine(step.result?.trim() || step.output) : "";
-        const handedOver = yours && (step.status === "needs_you" || expanded) ? previousResult(run, workflow, index) : null;
+        const handedOver = showOutput && (step.status === "needs_you" || expanded) ? handoverFor(run, workflow, index) : null;
         const live = step.status === "running" ? liveLines(step.output) : [];
         return (
           <li
@@ -317,12 +313,7 @@ export function StepRail({
                     <span aria-hidden="true" className="step-gutter-dot" data-set={hasBreakpoint} />
                   </button>
                 )}
-                {handedOver && (
-                  <div className="step-handover" data-testid={`handover-${slug}`}>
-                    <span className="step-handover-title">{`Result from ${handedOver.slug}`}</span>
-                    <pre className="step-handover-text">{handedOver.text}</pre>
-                  </div>
-                )}
+                {handedOver && <Handover result={handedOver} testId={`handover-${slug}`} />}
                 {expanded && (
                   <StepControls
                     workflow={workflow}

@@ -6,7 +6,7 @@ import { Icon } from "./icons";
 import { OverflowMenu, type MenuItem } from "./OverflowMenu";
 import { RedoCard } from "./RedoCard";
 import { RunChat } from "./RunChat";
-import { previousResult, StepRail } from "./StepRail";
+import { Handover, StepRail } from "./StepRail";
 import { stepsForAttempt } from "./redoPlan";
 import {
   CONFIRM_MESSAGES,
@@ -15,6 +15,7 @@ import {
   RUN_STATE_TEXT,
   STATUS_META,
   canStopRun,
+  handoverFor,
   headerToggle,
   isFinished,
   stateBanner,
@@ -54,14 +55,8 @@ function LiveView({ run, workflow, step, footer }: { run: Run; workflow: Workflo
   const [tab, setTab] = useState<LiveTab>("agent");
   const stepIndex = workflow.steps.findIndex((s) => s.id === step?.stepId);
   const def = workflow.steps[stepIndex];
-  const recordIndex = run.steps.findIndex((s) => s.stepId === step?.stepId);
-  const handedOver = def?.kind === "review" && recordIndex >= 0 ? previousResult(run, workflow, recordIndex) : null;
-  const handover = handedOver && (
-    <div className="wf-live-handover" data-testid="live-handover">
-      <div className="live-line" data-tone="tool">{`Result from ${handedOver.slug}`}</div>
-      <pre className="workflow-output-text">{handedOver.text}</pre>
-    </div>
-  );
+  const handedOver = step ? handoverFor(run, workflow, run.steps.indexOf(step)) : null;
+  const handover = handedOver && <Handover result={handedOver} className="wf-live-handover" testId="live-handover" />;
   const sub = [`workflow/${run.id}`, step?.diffStat].filter(Boolean).join(" · ");
   return (
     <div className="wf-live" data-testid="live-view">
@@ -93,7 +88,7 @@ function LiveView({ run, workflow, step, footer }: { run: Run; workflow: Workflo
         ) : tab === "output" ? (
           <>
             {handover}
-            {(step.output || !handover) && <pre className="workflow-output-text">{step.output || "No output yet."}</pre>}
+            {step.output ? <pre className="workflow-output-text">{step.output}</pre> : !handover && <pre className="workflow-output-text">No output yet.</pre>}
           </>
         ) : (
           <p className="workflow-diffstat">{step.diffStat ?? "No changes yet."}</p>

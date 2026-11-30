@@ -248,3 +248,27 @@ export function resolvedPrompt(workflow: WorkflowDef, step: WorkflowStepDef, run
   }
   return prompt;
 }
+
+/** The result a review step is handed: the agent step it came from and its text. */
+export interface HandoverResult {
+  slug: string;
+  text: string;
+}
+
+/** First non-empty line of a step's output, the one-line summary a finished card shows. */
+export function summaryLine(output: string): string {
+  return output.split("\n").map((l) => l.trim()).find((l) => l && !l.startsWith("---")) ?? "";
+}
+
+/** What a review step shows: the nearest earlier finished agent step's result; null for any other step. */
+export function handoverFor(run: Run, workflow: WorkflowDef, index: number): HandoverResult | null {
+  if (workflow.steps.find((s) => s.id === run.steps[index]?.stepId)?.kind !== "review") return null;
+  for (let i = index - 1; i >= 0; i--) {
+    const record = run.steps[i];
+    const def = workflow.steps.find((s) => s.id === record.stepId);
+    if (record.status === "skipped" || def?.kind !== "agent") continue;
+    const text = record.result?.trim() || (record.status === "done" ? summaryLine(record.output) : "");
+    return text ? { slug: def.slug, text } : null;
+  }
+  return null;
+}

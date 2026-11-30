@@ -1071,6 +1071,13 @@ div.workflow-empty p {
   border-bottom: 1px solid var(--border);
 }
 
+.wf-live-handover .step-handover-text {
+  max-height: none;
+  margin: 0;
+  font: inherit;
+  white-space: pre-wrap;
+}
+
 .workflow-diffstat {
   margin: 0;
   color: var(--wf-muted);

@@ -129,7 +129,7 @@ function summaryLine(output: string): string {
 }
 
 /** What the nearest earlier finished agent step produced, for the review step that follows it. */
-function previousResult(run: Run, workflow: WorkflowDef, index: number): { slug: string; text: string } | null {
+export function previousResult(run: Run, workflow: WorkflowDef, index: number): { slug: string; text: string } | null {
   for (let i = index - 1; i >= 0; i--) {
     const record = run.steps[i];
     const def = workflow.steps.find((s) => s.id === record.stepId);
@@ -165,7 +165,7 @@ export function StepRail({
   readOnly?: boolean;
   /** While a redo card is open, the step it would restart from; that row and later ones will rerun. */
   rerunFrom?: string | null;
-  /** The expanded card carries the step output (off when a live view already shows it). */
+  /** The expanded card carries the step output and a review step's handed-over result (off when a live view already shows them). */
   showOutput?: boolean;
 }) {
   const agentClient = useOptionalAgentClient();
@@ -317,7 +317,7 @@ export function StepRail({
                     <span aria-hidden="true" className="step-gutter-dot" data-set={hasBreakpoint} />
                   </button>
                 )}
-                {handedOver && (
+                {handedOver && showOutput && (
                   <div className="step-handover" data-testid={`handover-${slug}`}>
                     <span className="step-handover-title">{`Result from ${handedOver.slug}`}</span>
                     <pre className="step-handover-text">{handedOver.text}</pre>

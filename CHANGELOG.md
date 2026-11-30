@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.21.1](https://github.com/gutzerk/code_chroma/compare/v1.21.0...v1.21.1) (2026-11-30)
+
+
+### Bug Fixes
+
+* **workflows:** show the review step's handed-over result in the live Output view ([0b242cf](https://github.com/gutzerk/code_chroma/commit/0b242cfff272a387d3e79f7e430cb2dcd58a089d))
+* **workflows:** show the review step's handed-over result in the live Output view ([b0bf096](https://github.com/gutzerk/code_chroma/commit/b0bf096c53bd0419906b71393402971126615371))
+
 ## [1.21.0](https://github.com/gutzerk/code_chroma/compare/v1.20.0...v1.21.0) (2026-11-26)
 
 

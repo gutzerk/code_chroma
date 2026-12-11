@@ -151,11 +151,13 @@ export function betweenLabel(steps: WorkflowStepDef[], index: number, previousSl
 /** Longest approve/send-back note the bridge accepts (`ReviewNotes.MaxChars`). */
 export const REVIEW_NOTE_MAX = 4000;
 
-/** Where an approve note goes: the next non-skipped agent step after `index`, or null when none follows. */
-export function noteTarget(run: Run, steps: WorkflowStepDef[], index: number): { index: number; slug: string } | null {
-  for (let i = index + 1; i < steps.length; i++) {
-    if (run.steps.find((s) => s.stepId === steps[i].id)?.status === "skipped") continue;
-    if (steps[i].kind === "agent") return { index: i, slug: steps[i].slug };
+/** Where an approve note goes: the next non-skipped agent step after `stepId` in the run's own step order (the definition only names kinds), or null. */
+export function noteTarget(run: Run, steps: WorkflowStepDef[], stepId: string): { index: number; slug: string } | null {
+  const order = run.steps.length > 0 ? run.steps.map((s) => s.stepId) : steps.map((s) => s.id);
+  for (let i = order.indexOf(stepId) + 1; i > 0 && i < order.length; i++) {
+    if (run.steps.find((s) => s.stepId === order[i])?.status === "skipped") continue;
+    const def = steps.find((s) => s.id === order[i]);
+    if (def?.kind === "agent") return { index: i, slug: def.slug };
   }
   return null;
 }

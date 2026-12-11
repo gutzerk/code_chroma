@@ -847,6 +847,27 @@ public sealed class WorkflowRunnerTests : IDisposable
     }
 
     [Fact]
+    public async Task A_resumed_step_does_not_get_the_review_note_twice()
+    {
+        Define(("build", "agent"), ("check", "review"), ("ship", "agent"));
+        _session = "sess-9";
+        _cli.ScriptRuns([ResultEvent(), Exit(0)], [Write("partial.txt", "half\n"), Hang()], [ResultEvent(), Exit(0)]);
+        var runner = Runner();
+        var started = await runner.Start("wf");
+        await UntilState(runner, started.Id, "needs_you");
+        await runner.Review(started.Id, "approve", "keep the old API");
+        await Until(() => File.Exists(Path.Combine(Worktree(started.Id), "partial.txt")), "partial file");
+        await runner.Stop(started.Id, "now");
+
+        runner.ResumeFrom(started.Id, "ship");
+        await UntilState(runner, started.Id, "done");
+
+        Assert.Contains("keep the old API", Args(_cli.Invocations()[1]));
+        Assert.Contains("--resume", Args(_cli.Invocations()[2]));
+        Assert.DoesNotContain("keep the old API", Args(_cli.Invocations()[2]));
+    }
+
+    [Fact]
     public async Task Approving_a_question_with_an_answer_passes_it_to_the_next_step()
     {
         Define(("one", "agent"), ("two", "agent"));
@@ -862,7 +883,7 @@ public sealed class WorkflowRunnerTests : IDisposable
         await runner.Review(started.Id, "approve", "use postgres");
         await UntilState(runner, started.Id, "done");
 
-        Assert.Contains(_cli.Invocations()[1]["args"]!.AsArray(), a => a!.GetValue<string>().Contains("Answer from the user to one's question \"which database?\":\nuse postgres"));
+        Assert.Contains(_cli.Invocations()[1]["args"]!.AsArray(), a => a!.GetValue<string>().Contains("one asked the user:\n> which database?\nThe user's answer:\nuse postgres"));
         Assert.Equal("use postgres", Step(runner.Get(started.Id), "one").ReviewNote);
     }
 

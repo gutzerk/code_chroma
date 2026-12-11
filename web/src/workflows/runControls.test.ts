@@ -248,14 +248,22 @@ describe("noteTarget", () => {
   it("picks the next agent step past reviews and skipped steps", () => {
     const current = run("needs_you", { steps: [step("s1", "done"), step("s2", "needs_you"), step("s3", "pending"), step("s4", "skipped"), step("s5", "pending")] });
 
-    const target = noteTarget(current, steps, 1);
+    const target = noteTarget(current, steps, "s2");
 
     expect(target).toEqual({ index: 4, slug: "ship" });
     expect(noteHint(target)).toBe("On Approve it goes to step 5 · ship");
   });
 
+  it("follows the run's own step order when the saved workflow was reordered", () => {
+    const current = run("needs_you", { steps: [step("s1", "done"), step("s2", "needs_you"), step("s5", "pending"), step("s4", "pending")] });
+
+    const target = noteTarget(current, steps, "s2");
+
+    expect(target).toEqual({ index: 2, slug: "ship" });
+  });
+
   it("is null after the last agent step", () => {
-    const target = noteTarget(run("needs_you", { steps: [] }), steps, 4);
+    const target = noteTarget(run("needs_you", { steps: [] }), steps, "s5");
 
     expect(target).toBeNull();
     expect(noteHint(target)).toContain("only stored");

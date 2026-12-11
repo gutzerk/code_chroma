@@ -2,8 +2,6 @@
 
 Status: Done — current-state reference is [`docs/architecture/workflows.md`](../architecture/workflows.md) ("Approve notes"); this file no longer is the source of truth.
 
-Current-state reference: [`docs/architecture/workflows.md`](../architecture/workflows.md) ("Review step", "Step agent", "report_status").
-
 ## Problem
 
 A run parks as `needs_you` in two places: a "You" (review) step, and an agent step that called `report_status` with `blocked`/`question`. The user can only **Approve** (move on, nothing said) or **Send back** (reset the worktree to the target step's checkpoint and rerun it with the note).
@@ -28,7 +26,7 @@ Done means: approve with a note on a review step or on a question-parked agent s
 | Who receives it | The next non-skipped **agent** step after the gate. If the next step is another review step, notes accumulate and go to the first agent step after them all. Approving the last step only stores the note. |
 | How it is computed | At launch, from records, not from a one-shot handle field (unlike `Handle.Note` for send back): collect `ReviewNote`s of `done` gate steps between the previous agent step and this one. So a redo/restart-from of the next step, or `Recover` after a bridge restart, re-reads the same notes. |
 | Agent modes | All modes receive it: `handoff` (added to the context block), `new` and `continue` (prepended as their own block). `new` means "no previous agent's output", not "ignore the user"; a reviewer's note is addressed to the next stage. |
-| Prompt shape | `Reviewer notes (approved <slug>):\n<note>\n\n` before the task; for a question-parked agent step: `Answer from the user to <slug>'s question "<report.note>":\n<note>`. One block per gate, in step order. Built by a pure static helper (`ReviewNotes.Build`) so it is unit-tested without FakeCli. |
+| Prompt shape | `Reviewer notes (approved <slug>):\n<note>\n\n` before the task; for a question-parked agent step: `<slug> asked the user:\n> <report.note, each line>\nThe user's answer:\n<note>` (blocked: `was blocked and told the user` / `The user's reply`). One block per gate, in step order. Built by a pure static helper (`ReviewNotes.Build`) so it is unit-tested without FakeCli. |
 | Length | Cap at 4000 chars per note (same as `ContextTailChars`); the route 400s above it. The UI textarea gets `maxLength`. |
 | Send back | Unchanged (resets and reruns with the note). The textarea is shared: one "Note" field feeds whichever button is pressed. |
 | Output trail | Approve with a note appends `--- approved with note: <first line> ---` to the gate step's output, mirroring `--- sent back: ... ---`. |
@@ -54,7 +52,7 @@ Tests in `dotnet/CodeChroma.Bridge.Tests/Workflows/`:
 1. `types.ts`: `StepRecord.reviewNote?: string | null`.
 2. `StepRail.tsx` `StepControls`: the field is "Note" (`step-note-<slug>`, was `sendback-note-<slug>`), `maxLength` = `REVIEW_NOTE_MAX`; `perform("approve")` passes `note.trim() || undefined`. The Approve button reads "Approve with note" when the field is non-empty, with a hint naming the receiving step (`runControls.noteTarget(run, steps, index)` + `noteHint`).
 3. Finished gate step card: show "Your note: …" (`review-note-<slug>`). (A "Got reviewer notes" line on the receiving step was dropped: the gate card and the hint already say where the note went.)
-4. `mockWorkflows.ts` / `mockBridge.ts`: store `reviewNote` on approve so the mock-backed canvas behaves the same.
+4. `mockWorkflows.ts` (the engine `mockBridge.ts` delegates to): store `reviewNote` on approve so the mock-backed canvas behaves the same.
 
 Tests: `StepRail.test.tsx` (approve sends the note; label switches; hint text; stored note rendered), `runControls.test.ts` (`noteTarget`), `mockWorkflows.test.ts` (approve stores the note), `workflowClient.test.ts` if the request body assertion lives there.
 

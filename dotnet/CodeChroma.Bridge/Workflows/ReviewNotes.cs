@@ -7,6 +7,9 @@ public static class ReviewNotes
 {
     public const int MaxChars = 4000;
 
+    /// <summary>Longest first line the output trail shows before it is cut.</summary>
+    public const int TrailChars = 120;
+
     /// <summary>The trimmed note, or null when blank; a note over <see cref="MaxChars"/> is a 400.</summary>
     public static string? Normalize(string? note)
     {
@@ -16,11 +19,13 @@ public static class ReviewNotes
         return trimmed;
     }
 
-    /// <summary>The note's first line, for the one-line output trail.</summary>
+    /// <summary>The note's first line, cut at <see cref="TrailChars"/>, for the one-line output trail.</summary>
     public static string FirstLine(string note)
     {
         var end = note.IndexOf('\n');
-        return end < 0 ? note : note[..end].TrimEnd() + " …";
+        var line = (end < 0 ? note : note[..end]).TrimEnd();
+        if (line.Length > TrailChars) return line[..TrailChars].TrimEnd() + " …";
+        return end < 0 ? line : line + " …";
     }
 
     /// <summary>The notes of the approved gate steps since the previous agent step (that step included when it parked itself), oldest first; null when none.</summary>
@@ -40,8 +45,12 @@ public static class ReviewNotes
 
     private static string Block(WorkflowStep step, StepRecord record, string note) => record.Report switch
     {
-        { Status: "question" } report => $"Answer from the user to {step.Slug}'s question \"{report.Note}\":\n{note}",
-        { Status: "blocked" } report => $"Reply from the user to {step.Slug}, which was blocked (\"{report.Note}\"):\n{note}",
+        { Status: "question" } report => $"{step.Slug} asked the user:\n{Indent(report.Note)}\nThe user's answer:\n{note}",
+        { Status: "blocked" } report => $"{step.Slug} was blocked and told the user:\n{Indent(report.Note)}\nThe user's reply:\n{note}",
         _ => $"Reviewer notes (approved {step.Slug}):\n{note}",
     };
+
+    /// <summary>The agent's report note set off by "> " on every line, so its quotes and line breaks cannot blur into the answer.</summary>
+    private static string Indent(string? text) =>
+        string.Join("\n", (string.IsNullOrWhiteSpace(text) ? "(no details)" : text.Trim()).Split('\n').Select(l => "> " + l.TrimEnd('\r')));
 }

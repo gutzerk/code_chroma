@@ -83,7 +83,6 @@ function StepControls({
   onOpenAgent?: () => void;
 }) {
   const [note, setNote] = useState("");
-  const index = workflow.steps.findIndex((s) => s.id === step.stepId);
   const hasNote = note.trim().length > 0;
   return (
     <div id={panelId} className="step-controls" role="group" aria-label={`${slug} controls`}>
@@ -107,7 +106,7 @@ function StepControls({
             onChange={(e) => setNote(e.target.value)}
           />
           <span className="step-note-hint" data-testid={`note-hint-${slug}`}>
-            {noteHint(noteTarget(run, workflow.steps, index))}
+            {noteHint(noteTarget(run, workflow.steps, step.stepId))}
           </span>
         </label>
       )}

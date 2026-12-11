@@ -782,8 +782,10 @@ public sealed partial class WorkflowRunner
         lock (_lock) record.Report = null;
         var resolved = ResolvePrompt(h, step);
         var task = launch.Fresh ? WithContext(h, step, resolved, rerun) : resolved;
-        string? notes;
-        lock (_lock) notes = ReviewNotes.Build(h.Def, h.Run.Steps, IndexOf(h, step.Id));
+        // A step resuming its own session already got the reviewer notes on its first launch.
+        var ownSession = !redo && rerun && session is not null && CliAdapters.CanResume(cli.AdapterKey);
+        string? notes = null;
+        if (!ownSession) lock (_lock) notes = ReviewNotes.Build(h.Def, h.Run.Steps, IndexOf(h, step.Id));
         if (notes is not null) task = notes + "\n\n" + task;
         var prompt = redo ? RedoPrompt(task, h.Note) : BuildPrompt(task, rerun, session is not null);
         h.Note = null;

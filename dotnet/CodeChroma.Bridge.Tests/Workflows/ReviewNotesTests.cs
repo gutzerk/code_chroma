@@ -49,8 +49,8 @@ public class ReviewNotesTests
     }
 
     [Theory]
-    [InlineData("question", "Answer from the user to one's question \"which db?\":\nuse postgres")]
-    [InlineData("blocked", "Reply from the user to one, which was blocked (\"which db?\"):\nuse postgres")]
+    [InlineData("question", "one asked the user:\n> which db?\nThe user's answer:\nuse postgres")]
+    [InlineData("blocked", "one was blocked and told the user:\n> which db?\nThe user's reply:\nuse postgres")]
     public void An_answer_to_a_parked_agent_step_reaches_the_next_step(string status, string expected)
     {
         var def = Def(("one", "agent"), ("two", "agent"));
@@ -59,6 +59,38 @@ public class ReviewNotesTests
         var notes = ReviewNotes.Build(def, records, 1);
 
         Assert.Equal(expected, notes);
+    }
+
+    [Fact]
+    public void A_question_with_quotes_and_line_breaks_is_set_off_line_by_line()
+    {
+        var def = Def(("one", "agent"), ("two", "agent"));
+        var report = new StepReport { Status = "question", Note = "Which DB?\r\nOptions: \"pg\" or \"mysql\"" };
+        List<StepRecord> records = [Rec("one", note: "pg", report: report), Rec("two", "pending")];
+
+        var notes = ReviewNotes.Build(def, records, 1);
+
+        Assert.Equal("one asked the user:\n> Which DB?\n> Options: \"pg\" or \"mysql\"\nThe user's answer:\npg", notes);
+    }
+
+    [Theory]
+    [InlineData("short", "short")]
+    [InlineData("first\nsecond", "first …")]
+    public void FirstLine_keeps_the_first_line(string note, string expected)
+    {
+        var line = ReviewNotes.FirstLine(note);
+
+        Assert.Equal(expected, line);
+    }
+
+    [Fact]
+    public void FirstLine_cuts_a_long_single_line()
+    {
+        var note = new string('x', ReviewNotes.TrailChars + 50);
+
+        var line = ReviewNotes.FirstLine(note);
+
+        Assert.Equal(new string('x', ReviewNotes.TrailChars) + " …", line);
     }
 
     [Fact]

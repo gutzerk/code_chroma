@@ -1,5 +1,19 @@
 # Changelog
 
+## [1.22.0](https://github.com/gutzerk/code_chroma/compare/v1.21.1...v1.22.0) (2026-12-11)
+
+
+### Features
+
+* **workflows:** approve a gate with a note that reaches the next agent step ([4f611bd](https://github.com/gutzerk/code_chroma/commit/4f611bdebaf4e128ed93869639c59b42fb68b8eb))
+* **workflows:** approve a gate with a note that reaches the next agent step ([e6f3e3b](https://github.com/gutzerk/code_chroma/commit/e6f3e3b19e169185acf2acdb45c370f429c5b7ec))
+
+
+### Bug Fixes
+
+* **workflows:** tighten approve-note prompts and the note hint ([876d95a](https://github.com/gutzerk/code_chroma/commit/876d95a6ed15a64e086a653b5474106dedc23819))
+* **workflows:** tighten approve-note prompts and the note hint ([73d2899](https://github.com/gutzerk/code_chroma/commit/73d289962d1cb7249a53470853da2f76a6917811))
+
 ## [1.21.1](https://github.com/gutzerk/code_chroma/compare/v1.21.0...v1.21.1) (2026-11-30)
 
 

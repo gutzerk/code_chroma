@@ -137,7 +137,7 @@ describe("StepRail", () => {
     const run = makeRun([step("s1", "done"), step("s2", "done"), step("s3", "needs_you")]);
     const actions = renderRail(run, { expandedStepId: "s3" });
 
-    fireEvent.change(screen.getByTestId("sendback-note-review"), { target: { value: "  fix it  " } });
+    fireEvent.change(screen.getByTestId("step-note-review"), { target: { value: "  fix it  " } });
     fireEvent.click(screen.getByTestId("action-sendBack-review"));
 
     expect(actions.review).toHaveBeenCalledWith("r1", "sendBack", "fix it");
@@ -152,18 +152,51 @@ describe("StepRail", () => {
     expect(actions.review).toHaveBeenCalledWith("r1", "sendBack", undefined);
   });
 
-  it("shows what a blocked agent reported on its parked step", () => {
-    renderRail(makeRun([step("s3", "needs_you", { report: { status: "blocked", note: "need the API key" } })]));
+  it("approves with the trimmed note and relabels the button once a note is typed", () => {
+    const run = makeRun([step("s1", "done"), step("s2", "done"), step("s3", "needs_you")]);
+    const actions = renderRail(run, { expandedStepId: "s3" });
 
-    expect(screen.getByText("Agent is blocked: need the API key")).toBeTruthy();
+    fireEvent.change(screen.getByTestId("step-note-review"), { target: { value: "  keep the old API  " } });
+    const button = screen.getByTestId("action-approve-review");
+    fireEvent.click(button);
+
+    expect(button).toHaveTextContent("Approve with note");
+    expect(actions.review).toHaveBeenCalledWith("r1", "approve", "keep the old API");
   });
 
-  it("approves a review step", () => {
+  it("approves without a note when the field is blank", () => {
     const actions = renderRail(makeRun([step("s3", "needs_you")]), { expandedStepId: "s3" });
 
     fireEvent.click(screen.getByTestId("action-approve-review"));
 
-    expect(actions.review).toHaveBeenCalledWith("r1", "approve");
+    expect(screen.getByTestId("action-approve-review")).toHaveTextContent(/^Approve$/);
+    expect(actions.review).toHaveBeenCalledWith("r1", "approve", undefined);
+  });
+
+  it("names the step a parked agent's answer goes to", () => {
+    const run = makeRun([step("s1", "needs_you", { report: { status: "question", note: "which db?" } }), step("s2", "pending"), step("s3", "pending")], { currentStepId: "s1" });
+
+    renderRail(run, { expandedStepId: "s1" });
+
+    expect(screen.getByTestId("note-hint-plan")).toHaveTextContent("On Approve it goes to step 2 · implement");
+  });
+
+  it("says a note on the last gate is only stored", () => {
+    renderRail(makeRun([step("s3", "needs_you")]), { expandedStepId: "s3" });
+
+    expect(screen.getByTestId("note-hint-review")).toHaveTextContent("only stored");
+  });
+
+  it("shows the note the user approved a gate with", () => {
+    renderRail(makeRun([step("s1", "done"), step("s2", "done"), step("s3", "done", { reviewNote: "keep the old API" })]));
+
+    expect(screen.getByTestId("review-note-review")).toHaveTextContent("Your note: keep the old API");
+  });
+
+  it("shows what a blocked agent reported on its parked step", () => {
+    renderRail(makeRun([step("s3", "needs_you", { report: { status: "blocked", note: "need the API key" } })]));
+
+    expect(screen.getByText("Agent is blocked: need the API key")).toBeTruthy();
   });
 
   it("marks later steps as will-rerun while a redo card is open", () => {

@@ -121,6 +121,8 @@ export interface StepRecord {
   report?: { status: "done" | "blocked" | "question"; note: string } | null;
   /** The agent's closing prose (no tool lines), set when the step finishes. */
   result?: string | null;
+  /** What the user wrote when approving this gate step; the bridge passes it to the next agent step. */
+  reviewNote?: string | null;
   /** Set on a step kept from an earlier attempt of a redo. */
   fromAttempt?: number | null;
   /** Token counts of the step's session; context = input + cache read + cache creation. */

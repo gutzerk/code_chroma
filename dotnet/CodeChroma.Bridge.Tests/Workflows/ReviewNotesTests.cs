@@ -1,0 +1,84 @@
+using CodeChroma.Bridge.Workspaces;
+using CodeChroma.Bridge.Workflows;
+using Xunit;
+
+namespace CodeChroma.Bridge.Tests.Workflows;
+
+public class ReviewNotesTests
+{
+    private static WorkflowDef Def(params (string Id, string Kind)[] steps) => new()
+    {
+        Id = "wf", Name = "wf",
+        Steps = steps.Select(s => new WorkflowStep { Id = s.Id, Slug = s.Id, Kind = s.Kind, Prompt = "do " + s.Id }).ToList(),
+    };
+
+    private static StepRecord Rec(string id, string status = "done", string? note = null, StepReport? report = null) =>
+        new() { StepId = id, Status = status, ReviewNote = note, Report = report };
+
+    [Fact]
+    public void An_approved_review_note_reaches_the_next_agent_step()
+    {
+        var def = Def(("build", "agent"), ("check", "review"), ("ship", "agent"));
+        List<StepRecord> records = [Rec("build"), Rec("check", note: "keep the old API"), Rec("ship", "pending")];
+
+        var notes = ReviewNotes.Build(def, records, 2);
+
+        Assert.Equal("Reviewer notes (approved check):\nkeep the old API", notes);
+    }
+
+    [Fact]
+    public void Consecutive_reviews_pass_every_note_oldest_first_and_skip_skipped_steps()
+    {
+        var def = Def(("build", "agent"), ("a", "review"), ("b", "review"), ("c", "review"), ("ship", "agent"));
+        List<StepRecord> records = [Rec("build"), Rec("a", note: "first"), Rec("b", "skipped", note: "ignored"), Rec("c", note: "second"), Rec("ship", "pending")];
+
+        var notes = ReviewNotes.Build(def, records, 4);
+
+        Assert.Equal("Reviewer notes (approved a):\nfirst\n\nReviewer notes (approved c):\nsecond", notes);
+    }
+
+    [Fact]
+    public void Notes_before_the_previous_agent_step_are_not_passed_again()
+    {
+        var def = Def(("one", "agent"), ("r1", "review"), ("two", "agent"), ("three", "agent"));
+        List<StepRecord> records = [Rec("one"), Rec("r1", note: "for two"), Rec("two"), Rec("three", "pending")];
+
+        var notes = ReviewNotes.Build(def, records, 3);
+
+        Assert.Null(notes);
+    }
+
+    [Theory]
+    [InlineData("question", "Answer from the user to one's question \"which db?\":\nuse postgres")]
+    [InlineData("blocked", "Reply from the user to one, which was blocked (\"which db?\"):\nuse postgres")]
+    public void An_answer_to_a_parked_agent_step_reaches_the_next_step(string status, string expected)
+    {
+        var def = Def(("one", "agent"), ("two", "agent"));
+        List<StepRecord> records = [Rec("one", note: "use postgres", report: new StepReport { Status = status, Note = "which db?" }), Rec("two", "pending")];
+
+        var notes = ReviewNotes.Build(def, records, 1);
+
+        Assert.Equal(expected, notes);
+    }
+
+    [Fact]
+    public void A_note_over_the_cap_is_refused()
+    {
+        var note = new string('x', ReviewNotes.MaxChars + 1);
+
+        var error = Assert.Throws<BridgeException>(() => ReviewNotes.Normalize(note));
+
+        Assert.Equal(400, error.Status);
+    }
+
+    [Theory]
+    [InlineData(null, null)]
+    [InlineData("  ", null)]
+    [InlineData("  ok  ", "ok")]
+    public void Normalize_trims_and_blanks_to_null(string? note, string? expected)
+    {
+        var normalized = ReviewNotes.Normalize(note);
+
+        Assert.Equal(expected, normalized);
+    }
+}

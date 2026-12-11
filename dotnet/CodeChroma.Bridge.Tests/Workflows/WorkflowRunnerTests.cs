@@ -762,6 +762,111 @@ public sealed class WorkflowRunnerTests : IDisposable
     }
 
     [Fact]
+    public async Task Approving_a_review_with_a_note_passes_it_to_the_next_agent_step()
+    {
+        Define(("build", "agent"), ("check", "review"), ("ship", "agent"));
+        _cli.ScriptRuns([ResultEvent(), Exit(0)], [ResultEvent(), Exit(0)]);
+        var runner = Runner();
+        var started = await runner.Start("wf");
+        await UntilState(runner, started.Id, "needs_you");
+
+        await runner.Review(started.Id, "approve", "  keep the old API  ");
+        await UntilState(runner, started.Id, "done");
+        var finished = runner.Get(started.Id);
+
+        Assert.Equal(2, _cli.Invocations().Count);
+        Assert.Contains("Reviewer notes (approved check):\\nkeep the old API", Args(_cli.Invocations()[1]));
+        Assert.Equal("keep the old API", Step(finished, "check").ReviewNote);
+        Assert.Contains("--- approved with note: keep the old API ---", Step(finished, "check").Output);
+    }
+
+    [Fact]
+    public async Task Approving_without_a_note_leaves_the_next_prompt_unchanged()
+    {
+        Define(("build", "agent"), ("check", "review"), ("ship", "agent"));
+        _cli.ScriptRuns([ResultEvent(), Exit(0)], [ResultEvent(), Exit(0)]);
+        var runner = Runner();
+        var started = await runner.Start("wf");
+        await UntilState(runner, started.Id, "needs_you");
+
+        await runner.Review(started.Id, "approve", "   ");
+        await UntilState(runner, started.Id, "done");
+
+        Assert.DoesNotContain("Reviewer notes", Args(_cli.Invocations()[1]));
+        Assert.Null(Step(runner.Get(started.Id), "check").ReviewNote);
+    }
+
+    [Fact]
+    public async Task Approving_the_last_step_with_a_note_stores_it_and_finishes()
+    {
+        Define(("build", "agent"), ("check", "review"));
+        _cli.Script(ResultEvent(), Exit(0));
+        var runner = Runner();
+        var started = await runner.Start("wf");
+        await UntilState(runner, started.Id, "needs_you");
+
+        var approved = await runner.Review(started.Id, "approve", "looks good");
+
+        Assert.Equal("done", approved.State);
+        Assert.Equal("looks good", Step(approved, "check").ReviewNote);
+    }
+
+    [Fact]
+    public async Task A_note_over_the_cap_is_refused_and_the_run_stays_parked()
+    {
+        Define(("build", "agent"), ("check", "review"));
+        _cli.Script(ResultEvent(), Exit(0));
+        var runner = Runner();
+        var started = await runner.Start("wf");
+        await UntilState(runner, started.Id, "needs_you");
+
+        var error = await Assert.ThrowsAsync<BridgeException>(() => runner.Review(started.Id, "approve", new string('x', ReviewNotes.MaxChars + 1)));
+
+        Assert.Equal(400, error.Status);
+        Assert.Equal("needs_you", runner.Get(started.Id).State);
+        Assert.Null(Step(runner.Get(started.Id), "check").ReviewNote);
+    }
+
+    [Fact]
+    public async Task A_redo_of_the_next_step_still_carries_the_review_note()
+    {
+        Define(("build", "agent"), ("check", "review"), ("ship", "agent"));
+        _cli.ScriptRuns([ResultEvent(), Exit(0)], [ResultEvent(), Exit(0)], [ResultEvent(), Exit(0)]);
+        var runner = Runner();
+        var started = await runner.Start("wf");
+        await UntilState(runner, started.Id, "needs_you");
+        await runner.Review(started.Id, "approve", "keep the old API");
+        await UntilState(runner, started.Id, "done");
+
+        await runner.Redo(started.Id, "ship", "shorter", null);
+        await Until(() => _cli.Invocations().Count == 3, "redo launch");
+        await UntilState(runner, started.Id, "done");
+
+        Assert.Contains("keep the old API", Args(_cli.Invocations()[2]));
+        Assert.Contains("shorter", Args(_cli.Invocations()[2]));
+    }
+
+    [Fact]
+    public async Task Approving_a_question_with_an_answer_passes_it_to_the_next_step()
+    {
+        Define(("one", "agent"), ("two", "agent"));
+        var release = Path.Combine(_cli.Directory, "release");
+        _cli.ScriptRuns([BlockUntilFile(release), ResultEvent(), Exit(0)], [ResultEvent(), Exit(0)]);
+        var runner = Runner();
+        var started = await runner.Start("wf");
+        await Until(() => _cli.Invocations().Count == 1, "step launch");
+        await ReportFromStep(runner, started.Id, 0, "question", "which database?");
+        File.WriteAllText(release, "go");
+        await UntilState(runner, started.Id, "needs_you");
+
+        await runner.Review(started.Id, "approve", "use postgres");
+        await UntilState(runner, started.Id, "done");
+
+        Assert.Contains(_cli.Invocations()[1]["args"]!.AsArray(), a => a!.GetValue<string>().Contains("Answer from the user to one's question \"which database?\":\nuse postgres"));
+        Assert.Equal("use postgres", Step(runner.Get(started.Id), "one").ReviewNote);
+    }
+
+    [Fact]
     public async Task Sending_a_blocked_step_back_reruns_that_step_with_the_note()
     {
         Define(("one", "agent"), ("two", "agent"));

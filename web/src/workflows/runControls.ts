@@ -148,6 +148,23 @@ export function betweenLabel(steps: WorkflowStepDef[], index: number, previousSl
   return `Passes ${previousSlug} output to step ${index + 1}`;
 }
 
+/** Longest approve/send-back note the bridge accepts (`ReviewNotes.MaxChars`). */
+export const REVIEW_NOTE_MAX = 4000;
+
+/** Where an approve note goes: the next non-skipped agent step after `index`, or null when none follows. */
+export function noteTarget(run: Run, steps: WorkflowStepDef[], index: number): { index: number; slug: string } | null {
+  for (let i = index + 1; i < steps.length; i++) {
+    if (run.steps.find((s) => s.stepId === steps[i].id)?.status === "skipped") continue;
+    if (steps[i].kind === "agent") return { index: i, slug: steps[i].slug };
+  }
+  return null;
+}
+
+/** The hint under the gate's note field: who gets the note on Approve. */
+export function noteHint(target: { index: number; slug: string } | null): string {
+  return target ? `On Approve it goes to step ${target.index + 1} · ${target.slug}` : "On Approve it is only stored: no agent step follows";
+}
+
 /** How a step gets its context, in the words the workflow lists and run timeline both use. */
 export function stepMode(def: WorkflowStepDef, index: number): "you" | "new" | "hand-off" | "continue" {
   if (def.kind === "review") return "you";

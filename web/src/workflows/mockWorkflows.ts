@@ -282,7 +282,10 @@ export class MockWorkflowEngine {
       this.schedule(run);
       this.notify(run, "run.resumed");
     } else {
-      if (step) step.status = "done";
+      if (step) {
+        step.status = "done";
+        step.reviewNote = note?.trim() || null;
+      }
       this.advanceFrom(run);
     }
     return structuredClone(run);

@@ -1,6 +1,6 @@
 # 030 — Workflow review notes: approve with a note that reaches the next step
 
-Status: Specification
+Status: Done — current-state reference is [`docs/architecture/workflows.md`](../architecture/workflows.md) ("Approve notes"); this file no longer is the source of truth.
 
 Current-state reference: [`docs/architecture/workflows.md`](../architecture/workflows.md) ("Review step", "Step agent", "report_status").
 
@@ -52,8 +52,8 @@ Tests in `dotnet/CodeChroma.Bridge.Tests/Workflows/`:
 ### Stage 2 — Web canvas
 
 1. `types.ts`: `StepRecord.reviewNote?: string | null`.
-2. `StepRail.tsx` `StepControls`: rename the field to "Note" (placeholder: "Remarks or answers for the next step — or what to change when sending back"), `maxLength` = 4000; `perform("approve")` passes `note.trim() || undefined`. The Approve button reads "Approve with note" when the field is non-empty, with a hint naming the receiving step ("Goes to step N · <slug>", from a new `runControls.noteTarget(def, index)`; "Stored only — this is the last step" when none). Keep `data-testid="sendback-note-<slug>"` or rename to `step-note-<slug>` and update tests/e2e together.
-3. Finished gate step card: show "Your note: …" (`review-note-<slug>`); on the receiving agent step, a small "Got reviewer notes from <slug>" line next to the hand-off pill (`betweenLabel` stays as is).
+2. `StepRail.tsx` `StepControls`: the field is "Note" (`step-note-<slug>`, was `sendback-note-<slug>`), `maxLength` = `REVIEW_NOTE_MAX`; `perform("approve")` passes `note.trim() || undefined`. The Approve button reads "Approve with note" when the field is non-empty, with a hint naming the receiving step (`runControls.noteTarget(run, steps, index)` + `noteHint`).
+3. Finished gate step card: show "Your note: …" (`review-note-<slug>`). (A "Got reviewer notes" line on the receiving step was dropped: the gate card and the hint already say where the note went.)
 4. `mockWorkflows.ts` / `mockBridge.ts`: store `reviewNote` on approve so the mock-backed canvas behaves the same.
 
 Tests: `StepRail.test.tsx` (approve sends the note; label switches; hint text; stored note rendered), `runControls.test.ts` (`noteTarget`), `mockWorkflows.test.ts` (approve stores the note), `workflowClient.test.ts` if the request body assertion lives there.
@@ -63,7 +63,7 @@ Tests: `StepRail.test.tsx` (approve sends the note; label switches; hint text; s
 - `docs/architecture/workflows.md`: "Review step" bullet (approve with note, `ReviewNote`, who receives it and the prompt block), run detail paragraph (Note field, hint, stored note), tests list.
 - Mark this plan Done and point it at `workflows.md` per the planning hand-off rule.
 
-## Open questions
+## Open questions (resolved with the proposed defaults)
 
 1. Should `new` steps really receive notes? (Proposed: yes.) Alternative: a per-step toggle "Receives reviewer notes" in the editor — more control, more UI.
 2. Should a question-parked agent step's answer go to the **next** step (this plan) or back to the **same** agent (follow-up `answer` decision)? For "the agent asked which DB to use" the same agent is usually the right recipient.

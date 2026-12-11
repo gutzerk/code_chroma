@@ -428,5 +428,6 @@ public sealed partial class WorkflowRunner
     {
         StepId = s.StepId, Attempt = s.Attempt, Status = s.Status, Output = s.Output, DiffStat = s.DiffStat,
         CheckpointRef = s.CheckpointRef, SessionId = s.SessionId, FromAttempt = s.FromAttempt, Usage = s.Usage, ResumedFrom = s.ResumedFrom, Report = s.Report,
+        Result = s.Result, ReviewNote = s.ReviewNote,
     };
 }

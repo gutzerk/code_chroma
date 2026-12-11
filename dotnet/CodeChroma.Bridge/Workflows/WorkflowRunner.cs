@@ -424,6 +424,9 @@ public sealed partial class WorkflowRunner
             var review = Record(h, h.Run.CurrentStepId!);
             if (decision == "approve")
             {
+                var approvedNote = ReviewNotes.Normalize(note);
+                review.ReviewNote = approvedNote;
+                if (approvedNote is not null) AppendOutput(review, $"--- approved with note: {ReviewNotes.FirstLine(approvedNote)} ---");
                 review.Status = "done";
                 var nextIndex = NextIndex(h, index);
                 if (nextIndex < 0)
@@ -779,6 +782,9 @@ public sealed partial class WorkflowRunner
         lock (_lock) record.Report = null;
         var resolved = ResolvePrompt(h, step);
         var task = launch.Fresh ? WithContext(h, step, resolved, rerun) : resolved;
+        string? notes;
+        lock (_lock) notes = ReviewNotes.Build(h.Def, h.Run.Steps, IndexOf(h, step.Id));
+        if (notes is not null) task = notes + "\n\n" + task;
         var prompt = redo ? RedoPrompt(task, h.Note) : BuildPrompt(task, rerun, session is not null);
         h.Note = null;
         var args = launch.Args;

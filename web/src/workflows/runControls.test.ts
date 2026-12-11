@@ -5,6 +5,8 @@ import {
   canOpenAgent,
   canStopRun,
   layoutForWidth,
+  noteHint,
+  noteTarget,
   headerToggle,
   showBreakpointToggle,
   stateBanner,
@@ -231,5 +233,31 @@ describe("stepModeLabel", () => {
     expect(stepModeLabel(steps, 0)).toBe("Agent · default · opus · new");
     expect(stepModeLabel(steps, 1, undefined, "claude-sonnet-5-5")).toBe("Agent · default · claude-sonnet-5-5 · new + hand-off");
     expect(stepModeLabel(steps, 1)).toBe("Agent · default · new + hand-off");
+  });
+});
+
+describe("noteTarget", () => {
+  const steps: WorkflowStepDef[] = [
+    { id: "s1", slug: "build", kind: "agent", prompt: "b" },
+    { id: "s2", slug: "check", kind: "review", prompt: "" },
+    { id: "s3", slug: "second", kind: "review", prompt: "" },
+    { id: "s4", slug: "skipme", kind: "agent", prompt: "x" },
+    { id: "s5", slug: "ship", kind: "agent", prompt: "s" },
+  ];
+
+  it("picks the next agent step past reviews and skipped steps", () => {
+    const current = run("needs_you", { steps: [step("s1", "done"), step("s2", "needs_you"), step("s3", "pending"), step("s4", "skipped"), step("s5", "pending")] });
+
+    const target = noteTarget(current, steps, 1);
+
+    expect(target).toEqual({ index: 4, slug: "ship" });
+    expect(noteHint(target)).toBe("On Approve it goes to step 5 · ship");
+  });
+
+  it("is null after the last agent step", () => {
+    const target = noteTarget(run("needs_you", { steps: [] }), steps, 4);
+
+    expect(target).toBeNull();
+    expect(noteHint(target)).toContain("only stored");
   });
 });

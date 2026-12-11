@@ -77,14 +77,14 @@ describe("RunChat", () => {
     await waitFor(() => expect(screen.getByRole("button", { name: "review, Needs you" })).toHaveAttribute("aria-expanded", "true"));
   });
 
-  it("sends the Send-back note with the review decision", async () => {
+  it("sends the note with the review decision", async () => {
     const client = setup();
     await startRun(client);
     act(() => client.workflowEngine.advance("run1"));
     act(() => client.workflowEngine.advance("run1"));
     await waitFor(() => expect(screen.getByTestId("run-state")).toHaveTextContent("Needs you"));
 
-    fireEvent.change(screen.getByTestId("sendback-note-review"), { target: { value: "tighten tests" } });
+    fireEvent.change(screen.getByTestId("step-note-review"), { target: { value: "tighten tests" } });
     fireEvent.click(screen.getByRole("button", { name: "Send back: review" }));
 
     await waitFor(() => expect(screen.getByTestId("run-state")).toHaveTextContent("Running"));

@@ -74,6 +74,9 @@ public sealed class StepRecord
     /// <summary>What the step agent said through report_status (blocked or question parks the step for the user).</summary>
     public StepReport? Report { get; set; }
 
+    /// <summary>What the user wrote when approving this gate step; the next agent step gets it in its prompt (<see cref="ReviewNotes"/>).</summary>
+    public string? ReviewNote { get; set; }
+
     /// <summary>The step whose session this step resumed (forked), when it did.</summary>
     public string? ResumedFrom { get; set; }
 

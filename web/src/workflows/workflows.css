@@ -925,6 +925,11 @@ div.workflow-empty p {
   flex-basis: 100%;
 }
 
+.step-note-hint {
+  color: var(--wf-muted);
+  font-size: 0.75rem;
+}
+
 .step-note textarea,
 .redo-field textarea,
 .redo-field select,

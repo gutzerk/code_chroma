@@ -20,6 +20,18 @@ describe("MockWorkflowEngine transitions", () => {
     expect(mock.getRun(run.id).state).toBe("done");
   });
 
+  it("stores the note an approve carries on the gate step", () => {
+    const { mock } = engine();
+    const run = mock.startRun("ship-feature");
+    mock.advance(run.id);
+    mock.advance(run.id);
+
+    mock.review(run.id, "approve", "  keep the old API  ");
+
+    const gate = mock.getRun(run.id).steps.find((s) => s.status === "done" && s.reviewNote);
+    expect(gate?.reviewNote).toBe("keep the old API");
+  });
+
   it("stop(afterStep) holds at the next step and clears stopAfter", () => {
     const { mock } = engine();
     const run = mock.startRun("ship-feature");

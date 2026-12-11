@@ -9,6 +9,9 @@ import {
   betweenLabel,
   canOpenAgent,
   handoverFor,
+  noteHint,
+  noteTarget,
+  REVIEW_NOTE_MAX,
   type HandoverResult,
   resolvedPrompt,
   resumesChip,
@@ -21,6 +24,11 @@ import {
   type StepAction,
 } from "./runControls";
 import type { WorkflowActions } from "./workflowStore";
+
+/** A row control's label; Approve says it carries the note once one is typed. */
+function actionLabel(action: StepAction, hasNote: boolean): string {
+  return action === "approve" && hasNote ? "Approve with note" : ACTION_LABEL[action];
+}
 
 /** Runs the action a row control names against the run. */
 function perform(
@@ -41,7 +49,7 @@ function perform(
     case "resumeFrom":
       return void actions.resumeFrom(run.id, step.stepId);
     case "approve":
-      return void actions.review(run.id, "approve");
+      return void actions.review(run.id, "approve", note.trim() || undefined);
     case "sendBack":
       return void actions.review(run.id, "sendBack", note.trim() || undefined);
     case "skip":
@@ -49,7 +57,7 @@ function perform(
   }
 }
 
-/** The expanded row's controls; a review step also gets the Send-back note field. */
+/** The expanded row's controls; a step waiting on the user also gets the note field Approve and Send back both send. */
 function StepControls({
   run,
   workflow,
@@ -75,6 +83,8 @@ function StepControls({
   onOpenAgent?: () => void;
 }) {
   const [note, setNote] = useState("");
+  const index = workflow.steps.findIndex((s) => s.id === step.stepId);
+  const hasNote = note.trim().length > 0;
   return (
     <div id={panelId} className="step-controls" role="group" aria-label={`${slug} controls`}>
       {def?.skill && <p className="step-skill">{`Skill: ${def.skill}`}</p>}
@@ -87,14 +97,18 @@ function StepControls({
       {rowActions.length === 0 && !onOpenAgent && <p className="step-none">No actions right now.</p>}
       {step.status === "needs_you" && (
         <label className="step-note">
-          <span>Send-back note</span>
+          <span>Note</span>
           <textarea
-            data-testid={`sendback-note-${slug}`}
+            data-testid={`step-note-${slug}`}
             value={note}
             rows={2}
-            placeholder="What should change?"
+            maxLength={REVIEW_NOTE_MAX}
+            placeholder={step.report && step.report.status !== "done" ? "Your answer for the next step, or what to change when sending back" : "Remarks for the next step, or what to change when sending back"}
             onChange={(e) => setNote(e.target.value)}
           />
+          <span className="step-note-hint" data-testid={`note-hint-${slug}`}>
+            {noteHint(noteTarget(run, workflow.steps, index))}
+          </span>
         </label>
       )}
       {rowActions.map((action) => (
@@ -103,10 +117,10 @@ function StepControls({
           type="button"
           className="step-action"
           data-testid={`action-${action}-${slug}`}
-          aria-label={`${ACTION_LABEL[action]}: ${slug}`}
+          aria-label={`${actionLabel(action, hasNote)}: ${slug}`}
           onClick={() => perform(actions, run, step, action, note)}
         >
-          {ACTION_LABEL[action]}
+          {actionLabel(action, hasNote)}
         </button>
       ))}
       {onOpenAgent && (
@@ -290,6 +304,11 @@ export function StepRail({
                   {step.status === "needs_you" && step.report && step.report.status !== "done" && (
                     <span className="step-summary">
                       {`Agent ${step.report.status === "question" ? "asks" : "is blocked"}: ${step.report.note || "no details"}`}
+                    </span>
+                  )}
+                  {step.reviewNote && (
+                    <span className="step-summary step-review-note" data-testid={`review-note-${slug}`}>
+                      {`Your note: ${step.reviewNote}`}
                     </span>
                   )}
                   {step.diffStat && <span className="step-diff-summary">{step.diffStat}</span>}

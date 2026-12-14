@@ -227,7 +227,7 @@ public sealed class ProcessBridgeLauncher : IBridgeProcessLauncher
             UseShellExecute = false,
             CreateNoWindow = true,
         };
-        foreach (var argument in new[] { "--repo-path", spec.RepoPath, "--port", spec.Port.ToString() }) info.ArgumentList.Add(argument);
+        foreach (var argument in new[] { "--repo-path", spec.RepoPath, "--port", spec.Port.ToString(), "--parent-pid", Environment.ProcessId.ToString() }) info.ArgumentList.Add(argument);
         var process = new Process { StartInfo = info, EnableRaisingEvents = true };
         process.OutputDataReceived += (_, e) => { if (e.Data is not null) spec.OnLine(e.Data); };
         process.ErrorDataReceived += (_, e) => { if (e.Data is not null) spec.OnLine(e.Data); };

@@ -10,18 +10,19 @@ public static class WorkflowValidation
     {
         if (def is null || string.IsNullOrWhiteSpace(def.Id) || !RunStore.IsSafeId(def.Id) || string.IsNullOrWhiteSpace(def.Name) || def.Steps is null || def.Steps.Count == 0 ||
             def.Steps.Any(s => s is null || string.IsNullOrWhiteSpace(s.Id) || !RunStore.IsSafeId(s.Id) || string.IsNullOrWhiteSpace(s.Slug) ||
-                (s.Kind != "agent" && s.Kind != "review") || (s.Kind == "agent" && string.IsNullOrWhiteSpace(s.Prompt))) ||
+                (s.Kind != StepAgents.AgentKind && !StepAgents.WaitsForUser(s.Kind)) || (s.Kind == StepAgents.AgentKind && string.IsNullOrWhiteSpace(s.Prompt))) ||
             def.Steps.Select(s => s.Id).Distinct().Count() != def.Steps.Count)
-            return "A workflow needs an id, name and uniquely identified agent steps with prompts or review steps";
+            return "A workflow needs an id, name and uniquely identified agent steps with prompts, review or answer steps";
         StepAgents.Normalize(def);
         if (def.Steps.Any(s => !StepAgents.IsValid(s.Agent))) return "A step agent must be new, handoff, continue or continue:<stepId>";
         for (var i = 0; i < def.Steps.Count; i++)
         {
             var back = def.Steps[i].SendBackTo;
             if (back is null) continue;
-            if (!def.Steps.Take(i).Any(s => s.Id == back && s.Kind == "agent")) return "sendBackTo must name an earlier agent step";
+            if (!def.Steps.Take(i).Any(s => s.Id == back && s.Kind == StepAgents.AgentKind)) return "sendBackTo must name an earlier agent step";
         }
-        if (def.Steps.Any(s => s.Kind == "review" && s.Input is not null)) return "Only agent steps can ask for an input";
+        if (def.Steps.Any(s => StepAgents.WaitsForUser(s.Kind) && s.Input is not null)) return "Only agent steps can ask for an input";
+        if (AnswerProblem(def) is { } answerProblem) return answerProblem;
         if (AgentProblem(def, adapterOf) is { } agentProblem) return agentProblem;
         def.Inputs = (def.Inputs ?? []).Where(i => i is not null).ToList();
         var stepInputs = def.Steps.Where(s => s.Input is not null).Select(s => s.Input!).ToList();
@@ -37,13 +38,32 @@ public static class WorkflowValidation
         return null;
     }
 
+    /// <summary>An answer step needs an earlier agent step to ask from, and a set askFrom must name one; askFrom belongs to answer steps only.</summary>
+    private static string? AnswerProblem(WorkflowDef def)
+    {
+        for (var i = 0; i < def.Steps.Count; i++)
+        {
+            var step = def.Steps[i];
+            if (string.IsNullOrWhiteSpace(step.AskFrom)) step.AskFrom = null;
+            if (step.Kind != StepAgents.AnswerKind)
+            {
+                if (step.AskFrom is not null) return $"{step.Slug}: only an answer step can ask from another step";
+                continue;
+            }
+            if (!string.IsNullOrWhiteSpace(step.Prompt) || !string.IsNullOrEmpty(step.Skill)) return $"{step.Slug} is an answer step: it has no instructions or skill";
+            if (StepAgents.AskerIndex(def, i) < 0)
+                return step.AskFrom is null ? $"{step.Slug} answers questions, but there is no earlier agent step to ask them" : "askFrom must name an earlier agent step";
+        }
+        return null;
+    }
+
     /// <summary>Provider, model and continue rules: a known provider, and a continue whose source is an earlier agent step on the same claude provider.</summary>
     private static string? AgentProblem(WorkflowDef def, Func<string?, string?> adapterOf)
     {
         for (var i = 0; i < def.Steps.Count; i++)
         {
             var step = def.Steps[i];
-            if (step.Kind == "review")
+            if (StepAgents.WaitsForUser(step.Kind))
             {
                 if (StepAgents.IsContinue(step.Agent) || step.Provider is not null || step.Model is not null || step.ExtraPrompt is not null)
                     return $"{step.Slug} is a You step: it has no agent, provider, model or step input";

@@ -2045,6 +2045,9 @@ export class MockBridgeEngineClient implements EngineClient {
   async reviewRun(runId: string, decision: ReviewDecision, note?: string): Promise<Run> {
     return this.workflowEngine.review(runId, decision, note);
   }
+  async answerRun(runId: string, answers: string[], note?: string): Promise<Run> {
+    return this.workflowEngine.answer(runId, answers, note);
+  }
   async sendRunMessage(runId: string, target: string, text: string): Promise<MessageReply> {
     return this.workflowEngine.message(runId, target, text);
   }

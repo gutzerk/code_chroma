@@ -424,27 +424,17 @@ public sealed partial class WorkflowRunner
             var review = Record(h, h.Run.CurrentStepId!);
             if (decision == "approve")
             {
+                if (h.Def.Steps[index].Kind == StepAgents.AnswerKind) throw new BridgeException(409, "send the answers to finish an answer step");
                 var approvedNote = ReviewNotes.Normalize(note);
                 review.ReviewNote = approvedNote;
                 if (approvedNote is not null) AppendOutput(review, $"--- approved with note: {ReviewNotes.FirstLine(approvedNote)} ---");
-                review.Status = "done";
-                var nextIndex = NextIndex(h, index);
-                if (nextIndex < 0)
-                {
-                    Transition(h, RunCommand.ApproveLast);
-                    h.Run.CurrentStepId = null;
-                    Persist(h, "run.done");
-                    return View(h);
-                }
-                Transition(h, RunCommand.Approve);
-                Persist(h, "run.step");
-                Drive(h, nextIndex);
-                return View(h);
+                return FinishGate(h, index, review);
             }
             if (decision != "sendBack") throw new BridgeException(400, "decision must be approve or sendBack");
             var configured = h.Def.Steps[index].SendBackTo;
-            var found = configured is not null ? h.Def.Steps.FindIndex(0, index, x => x.Id == configured && x.Kind == "agent") : -1;
-            if (h.Def.Steps[index].Kind == "agent") found = index;
+            var found = configured is not null ? h.Def.Steps.FindIndex(0, index, x => x.Id == configured && x.Kind == StepAgents.AgentKind) : -1;
+            if (h.Def.Steps[index].Kind == StepAgents.AgentKind) found = index;
+            if (found < 0 && h.Def.Steps[index].Kind == StepAgents.AnswerKind) found = StepAgents.AskerIndex(h.Def, index);
             if (found < 0) found = StepAgents.NearestAgentBefore(h.Def, index);
             if (found < 0) throw new BridgeException(409, "there is no earlier agent step to send back to");
             target = h.Def.Steps[found].Id;
@@ -452,6 +442,24 @@ public sealed partial class WorkflowRunner
         await h.Loop;
         // Send back is a redo of the target step: a new attempt, the code reset to its checkpoint, the note in its prompt.
         return await RerunFrom(h, target, string.IsNullOrWhiteSpace(note) ? "Please revise your work." : note, null, RunCommand.SendBack, "send back");
+    }
+
+    /// <summary>Marks a waiting gate step done and moves the run on: finished when it was the last step, else the next step starts. Caller holds the lock.</summary>
+    private Run FinishGate(Handle h, int index, StepRecord record)
+    {
+        record.Status = "done";
+        var nextIndex = NextIndex(h, index);
+        if (nextIndex < 0)
+        {
+            Transition(h, RunCommand.ApproveLast);
+            h.Run.CurrentStepId = null;
+            Persist(h, "run.done");
+            return View(h);
+        }
+        Transition(h, RunCommand.Approve);
+        Persist(h, "run.step");
+        Drive(h, nextIndex);
+        return View(h);
     }
 
     private Run Command(string runId, string eventName, Action<Handle> body)
@@ -575,6 +583,7 @@ public sealed partial class WorkflowRunner
                 lock (_lock)
                 {
                     if (Record(h, step.Id).Status == "skipped") continue;
+                    if (step.Kind == StepAgents.AnswerKind && SkipUnasked(h, i)) continue;
                     h.Run.CurrentStepId = step.Id;
                 }
                 bool parked, rerun, redo;
@@ -638,8 +647,9 @@ public sealed partial class WorkflowRunner
                 Persist(h, "run.held");
                 parked = true;
             }
-            else if (step.Kind == "review")
+            else if (StepAgents.WaitsForUser(step.Kind))
             {
+                if (step.Kind == StepAgents.AnswerKind) record.Questions = AskedQuestions(h, IndexOf(h, step.Id)) ?? record.Questions;
                 Transition(h, RunCommand.ReviewStep);
                 record.Status = "needs_you";
                 Persist(h, "run.step");
@@ -673,6 +683,7 @@ public sealed partial class WorkflowRunner
         record.SessionId = stats.Session ?? record.SessionId;
         record.Usage = stats.Usage ?? record.Usage;
         if (status == "done") record.Result = StepResults.Extract(record.Output);
+        if (status is "done" or "needs_you") record.Questions ??= StepQuestions.Parse(record.Output);
     }
 
     /// <summary>Marks the step done and moves the run on: true when the loop must end (held or finished), false to go on, null when a pause or stop landed first (the caller waits and tries again).</summary>
@@ -779,7 +790,11 @@ public sealed partial class WorkflowRunner
             var checkpoint = Checkpoint(h.Worktree, step.Slug);
             lock (_lock) record.CheckpointRef = checkpoint;
         }
-        lock (_lock) record.Report = null;
+        lock (_lock)
+        {
+            record.Report = null;
+            record.Questions = null;
+        }
         var resolved = ResolvePrompt(h, step);
         var task = launch.Fresh ? WithContext(h, step, resolved, rerun) : resolved;
         // A step resuming its own session already got the reviewer notes on its first launch.
@@ -789,12 +804,20 @@ public sealed partial class WorkflowRunner
         if (notes is not null) task = notes + "\n\n" + task;
         var prompt = redo ? RedoPrompt(task, h.Note) : BuildPrompt(task, rerun, session is not null);
         h.Note = null;
+        bool asks;
+        lock (_lock) asks = FeedsAnswerStep(h, step);
         var args = launch.Args;
-        if (cli.AdapterKey == "claude" && _mcpUrl?.Invoke(h.Run.Id) is { } mcpUrl)
+        if (cli.AdapterKey == "claude")
         {
-            prompt += StepReports.Instruction;
-            args = [.. args, "--mcp-config", McpConfig(mcpUrl, h.McpToken)];
+            // Nobody can answer AskUserQuestion in a headless step; questions go to the answer step instead.
+            args = [.. args, "--disallowedTools", "AskUserQuestion"];
+            if (_mcpUrl?.Invoke(h.Run.Id) is { } mcpUrl)
+            {
+                prompt += StepReports.Instruction;
+                args = [.. args, "--mcp-config", McpConfig(mcpUrl, h.McpToken)];
+            }
         }
+        if (asks) prompt += StepQuestions.AskInstruction;
         if (launch.ResumedFrom is not null) lock (_lock) record.ResumedFrom = launch.ResumedFrom;
         var done = new TaskCompletionSource<JobState>(TaskCreationOptions.RunContinuationsAsynchronously);
         var gate = h.Gate;
@@ -874,7 +897,7 @@ public sealed partial class WorkflowRunner
             for (var i = index - 1; i >= 0 && previous is null; i--)
             {
                 var record = Record(h, h.Def.Steps[i].Id);
-                if (record.Status == "skipped" || h.Def.Steps[i].Kind == "review") continue;
+                if (record.Status == "skipped" || StepAgents.WaitsForUser(h.Def.Steps[i].Kind)) continue;
                 previous = record;
                 previousIndex = i;
             }

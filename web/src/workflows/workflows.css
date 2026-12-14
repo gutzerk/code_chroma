@@ -680,6 +680,7 @@ div.workflow-empty p {
 }
 
 .step-row[data-kind="review"] .step-number,
+.step-row[data-kind="answer"] .step-number,
 .step-row[data-status="needs_you"] .step-number,
 .step-row[data-status="held"] .step-number,
 .step-row[data-status="paused"] .step-number,
@@ -931,6 +932,7 @@ div.workflow-empty p {
 }
 
 .step-note textarea,
+.answer-input,
 .redo-field textarea,
 .redo-field select,
 .redo-edit textarea {
@@ -1619,4 +1621,91 @@ div.workflow-empty p {
   color: var(--text-1);
   font: inherit;
   resize: vertical;
+}
+
+/* Answer step form (plan 031): the agent's questions, one box each, pinned above the timeline while the run waits. */
+.answer-form {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 8px 0;
+  padding: 12px;
+  background: var(--wf-card);
+  border: 1px solid var(--wf-warn);
+  border-radius: var(--radius-xl);
+}
+
+.answer-form-title {
+  margin: 0;
+  color: var(--wf-text);
+  font-weight: 600;
+  font-size: 0.8125rem;
+}
+
+.answer-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin: 0;
+  padding-left: 20px;
+}
+
+.answer-item {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.answer-label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  color: var(--wf-text);
+  font-size: 0.8125rem;
+  white-space: pre-wrap;
+}
+
+.answer-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.answer-option {
+  padding: 2px 8px;
+  background: var(--wf-field);
+  color: var(--wf-text);
+  border: 1px solid var(--wf-line-strong);
+  border-radius: var(--radius-md);
+  font: inherit;
+  font-size: 0.75rem;
+  cursor: pointer;
+}
+
+.answer-option[aria-pressed="true"] {
+  background: var(--wf-accent-bg);
+  border-color: var(--wf-accent);
+}
+
+.answer-input {
+  resize: vertical;
+}
+
+.answer-error {
+  margin: 0;
+  color: var(--wf-stop);
+  font-size: 0.75rem;
+}
+
+.answer-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.answer-given {
+  color: var(--wf-muted);
+  font-size: 0.8125rem;
+  white-space: pre-wrap;
 }

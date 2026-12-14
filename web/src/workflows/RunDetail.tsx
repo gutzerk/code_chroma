@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import "./workflows.css";
 import { useEngineClient } from "../engine-client/EngineClientContext";
+import { AnswerForm } from "./AnswerForm";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { Icon } from "./icons";
 import { OverflowMenu, type MenuItem } from "./OverflowMenu";
@@ -155,7 +156,9 @@ export function RunDetail({
   const redoFrom = proposal ? (pickedFrom ?? proposal.from) : null;
   const shownStepId = expandedStepId || run.currentStepId || null;
   const shownStep = viewRun.steps.find((s) => s.stepId === shownStepId);
-  const banner = stateBanner(run, stepLabel);
+  const waitingAnswer = !readOnly && run.state === "needs_you" && workflow.steps.find((s) => s.id === run.currentStepId)?.kind === "answer";
+  const answering = waitingAnswer ? run.steps.find((s) => s.stepId === run.currentStepId && s.status === "needs_you") : undefined;
+  const banner = stateBanner(run, stepLabel, !!answering);
   const toggle = headerToggle(run.state);
   const running = run.state === "running";
   const finished = isFinished(run.state);
@@ -292,6 +295,7 @@ export function RunDetail({
               {banner}
             </p>
           )}
+          {answering && <AnswerForm key={answering.stepId} run={run} workflow={workflow} step={answering} actions={actions} />}
           {timeline}
           {proposal && redoFrom && (
             <RedoCard run={run} workflow={workflow} proposal={proposal} actions={actions} from={redoFrom} onFromChange={setPickedFrom} />

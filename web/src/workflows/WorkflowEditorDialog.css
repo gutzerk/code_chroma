@@ -174,7 +174,8 @@
   background: var(--wf-selected);
 }
 
-.wfe-step[data-kind="review"][data-selected="true"] {
+.wfe-step[data-kind="review"][data-selected="true"],
+.wfe-step[data-kind="answer"][data-selected="true"] {
   border-color: var(--wf-warn);
   background: #26220f;
 }
@@ -197,7 +198,8 @@
   font-weight: 600;
 }
 
-.wfe-step[data-kind="review"] .wfe-num {
+.wfe-step[data-kind="review"] .wfe-num,
+.wfe-step[data-kind="answer"] .wfe-num {
   border: 2px solid var(--wf-warn);
   background: transparent;
   color: var(--wf-warn);
@@ -210,7 +212,8 @@
   font-weight: 700;
 }
 
-.wfe-step[data-kind="review"][data-selected="true"] .wfe-num {
+.wfe-step[data-kind="review"][data-selected="true"] .wfe-num,
+.wfe-step[data-kind="answer"][data-selected="true"] .wfe-num {
   background: var(--wf-warn);
   color: #1a1500;
 }
@@ -244,7 +247,8 @@
   color: var(--accent-hover);
 }
 
-.wfe-step[data-kind="review"] .wfe-step-sub {
+.wfe-step[data-kind="review"] .wfe-step-sub,
+.wfe-step[data-kind="answer"] .wfe-step-sub {
   color: var(--wf-warn);
 }
 
@@ -458,7 +462,8 @@ select.wfe-input {
   font-weight: 600;
 }
 
-.wfe-segment button[data-kind="review"][aria-checked="true"] {
+.wfe-segment button[data-kind="review"][aria-checked="true"],
+.wfe-segment button[data-kind="answer"][aria-checked="true"] {
   background: #3a3210;
   color: var(--wf-warn);
 }

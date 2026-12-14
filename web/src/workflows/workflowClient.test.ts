@@ -22,6 +22,7 @@ describe("HttpEngineClient workflow routes", () => {
     ["sendRunMessage", (c: HttpEngineClient) => c.sendRunMessage("r1", "s2", "hi"), "/repos/default/runs/r1/message", { target: "s2", text: "hi" }],
     ["redoRun", (c: HttpEngineClient) => c.redoRun("r1", { from: "s2", note: "n" }), "/repos/default/runs/r1/redo", { from: "s2", note: "n" }],
     ["cancelRedo", (c: HttpEngineClient) => c.cancelRedo("r1"), "/repos/default/runs/r1/redo/cancel", undefined],
+    ["answerRun", (c: HttpEngineClient) => c.answerRun("r1", ["pg", ""], "quick"), "/repos/default/runs/r1/answers", { answers: ["pg", ""], note: "quick" }],
     ["reviewRun with note", (c: HttpEngineClient) => c.reviewRun("r1", "sendBack", "fix"), "/repos/default/runs/r1/review", { decision: "sendBack", note: "fix" }],
     ["startRun", (c: HttpEngineClient) => c.startRun("wf"), "/repos/default/workflows/wf/runs", { inputs: {} }],
     ["restartRun", (c: HttpEngineClient) => c.restartRun("r1"), "/repos/default/runs/r1/restart", undefined],

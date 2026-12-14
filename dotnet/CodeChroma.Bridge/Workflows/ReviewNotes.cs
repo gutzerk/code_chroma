@@ -37,8 +37,9 @@ public static class ReviewNotes
             var step = def.Steps[i];
             var record = records.FirstOrDefault(r => r.StepId == step.Id);
             if (record is null || record.Status == "skipped") continue;
-            if (record.Status == "done" && record.ReviewNote is { } note) blocks.Insert(0, Block(step, record, note));
-            if (step.Kind == "agent") break;
+            if (record.Status == "done" && step.Kind == StepAgents.AnswerKind && record.Answers is { Count: > 0 }) blocks.Insert(0, AnswerBlock(def, i, record));
+            else if (record.Status == "done" && record.ReviewNote is { } note) blocks.Insert(0, Block(step, record, note));
+            if (step.Kind == StepAgents.AgentKind) break;
         }
         return blocks.Count == 0 ? null : string.Join("\n\n", blocks);
     }
@@ -49,6 +50,21 @@ public static class ReviewNotes
         { Status: "blocked" } report => $"{step.Slug} was blocked and told the user:\n{Indent(report.Note)}\nThe user's reply:\n{note}",
         _ => $"Reviewer notes (approved {step.Slug}):\n{note}",
     };
+
+    /// <summary>Every question of an answer step with the user's answer, then the user's extra note when there is one.</summary>
+    private static string AnswerBlock(WorkflowDef def, int index, StepRecord record)
+    {
+        var asker = StepAgents.AskerIndex(def, index);
+        var sb = new System.Text.StringBuilder($"Questions from {(asker < 0 ? "the previous step" : def.Steps[asker].Slug)} and the user's answers:");
+        var questions = record.Questions ?? [];
+        for (var q = 0; q < record.Answers!.Count; q++)
+        {
+            var text = q < questions.Count ? questions[q].Text : "(question missing)";
+            sb.Append($"\n{q + 1}. Q:\n").Append(Indent(text)).Append("\n   A: ").Append(record.Answers[q].Replace("\n", "\n      "));
+        }
+        if (record.ReviewNote is { } note) sb.Append("\nAlso:\n").Append(note);
+        return sb.ToString();
+    }
 
     /// <summary>The agent's report note set off by "> " on every line, so its quotes and line breaks cannot blur into the answer.</summary>
     private static string Indent(string? text) =>

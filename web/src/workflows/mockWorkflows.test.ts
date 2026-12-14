@@ -7,6 +7,69 @@ function engine() {
   return { events, mock: new MockWorkflowEngine((e) => events.push(e), 0) };
 }
 
+const ASK_FLOW: WorkflowDef = {
+  id: "ask-flow",
+  name: "Ask flow",
+  steps: [
+    { id: "a1", slug: "plan", kind: "agent", prompt: "Plan" },
+    { id: "a2", slug: "ask", kind: "answer", prompt: "" },
+    { id: "a3", slug: "build", kind: "agent", prompt: "Build" },
+  ],
+};
+
+describe("MockWorkflowEngine answer steps", () => {
+  it("parks on the answer step with the asker's questions and moves on with the answers", () => {
+    const { mock } = engine();
+    mock.createWorkflow(ASK_FLOW);
+    const run = mock.startRun("ask-flow");
+    mock.advance(run.id);
+    const parked = mock.getRun(run.id);
+
+    mock.answer(run.id, ["postgres", " "], "be quick");
+
+    const ask = mock.getRun(run.id).steps.find((s) => s.stepId === "a2");
+    expect(parked.state).toBe("needs_you");
+    expect(parked.steps.find((s) => s.stepId === "a2")?.questions?.length).toBe(2);
+    expect(ask?.answers).toEqual(["postgres", "no answer, decide yourself"]);
+    expect(ask?.reviewNote).toBe("be quick");
+    expect(mock.getRun(run.id).currentStepId).toBe("a3");
+  });
+
+  it("refuses a bare approve on an answer step", () => {
+    const { mock } = engine();
+    mock.createWorkflow(ASK_FLOW);
+    const run = mock.startRun("ask-flow");
+    mock.advance(run.id);
+
+    expect(() => mock.review(run.id, "approve")).toThrow("send the answers");
+  });
+
+  it("skips the answer step when the asker asked nothing", () => {
+    const { mock } = engine();
+    mock.createWorkflow({ ...ASK_FLOW, id: "no-ask", steps: [ASK_FLOW.steps[0], { ...ASK_FLOW.steps[1], askFrom: "missing" }, ASK_FLOW.steps[2]] });
+    const run = mock.startRun("no-ask");
+
+    mock.advance(run.id);
+
+    expect(mock.getRun(run.id).steps.find((s) => s.stepId === "a2")?.status).toBe("skipped");
+    expect(mock.getRun(run.id).currentStepId).toBe("a3");
+  });
+
+  it("send back reruns the asking step and drops its old questions", () => {
+    const { mock } = engine();
+    mock.createWorkflow(ASK_FLOW);
+    const run = mock.startRun("ask-flow");
+    mock.advance(run.id);
+
+    mock.review(run.id, "sendBack", "rethink");
+
+    const after = mock.getRun(run.id);
+    expect(after.currentStepId).toBe("a1");
+    expect(after.steps.find((s) => s.stepId === "a1")?.questions).toBeNull();
+    expect(after.steps.find((s) => s.stepId === "a2")?.status).toBe("pending");
+  });
+});
+
 describe("MockWorkflowEngine transitions", () => {
   it("runs to done, blocking on the review step", () => {
     const { mock } = engine();

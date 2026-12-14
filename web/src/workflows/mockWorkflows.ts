@@ -1,6 +1,7 @@
 import { computeRedoCard, currentRecord } from "./redoPlan";
 import { isFinished } from "./runControls";
 import {
+  askerIndex,
   workflowInputs,
   type MessageReply,
   type RedoRequest,
@@ -9,6 +10,7 @@ import {
   type Run,
   type RunEvent,
   type RunEventName,
+  type StepQuestion,
   type StepRecord,
   type StopMode,
   type WorkflowDef,
@@ -25,6 +27,15 @@ export const MOCK_WORKFLOW: WorkflowDef = {
     { id: "s4", slug: "ship", kind: "agent", prompt: "Open the pull request." },
   ],
 };
+
+/** What a mock agent step asks when an answer step follows it. */
+export const MOCK_QUESTIONS: StepQuestion[] = [
+  { text: "Which database should the feature use?", options: ["postgres", "sqlite"] },
+  { text: "Keep the old API for existing clients?" },
+];
+
+/** Same text as the bridge's `StepQuestions.NoAnswer`. */
+const NO_ANSWER = "no answer, decide yourself";
 
 /** How long a mock step works before finishing; 0 disables the timer so tests drive advance(). */
 const DEFAULT_STEP_MS = 2500;
@@ -275,10 +286,22 @@ export class MockWorkflowEngine {
     const run = this.require(runId);
     if (run.state !== "needs_you") return structuredClone(run);
     const step = this.step(run, run.currentStepId);
+    const workflow = this.workflows.find((wf) => wf.id === run.workflowId);
+    const index = workflow?.steps.findIndex((s) => s.id === run.currentStepId) ?? -1;
+    const answerStep = workflow && index >= 0 && workflow.steps[index].kind === "answer";
+    if (answerStep && decision === "approve") throw new Error("send the answers to finish an answer step");
     if (decision === "sendBack") {
-      if (step) step.output += `Sent back: ${note ?? "(no note)"}\n`;
+      // An answer step sends back to the step that asked, which reruns and asks again.
+      const targetId = answerStep ? (workflow.steps[askerIndex(workflow.steps, index)]?.id ?? null) : run.currentStepId;
+      const target = this.step(run, targetId);
+      if (answerStep && step) step.status = "pending";
+      if (target) {
+        target.output += `Sent back: ${note ?? "(no note)"}\n`;
+        target.questions = null;
+      }
       run.state = "running";
-      this.setStatus(run, run.currentStepId, "running");
+      this.setStatus(run, targetId, "running");
+      run.currentStepId = targetId;
       this.schedule(run);
       this.notify(run, "run.resumed");
     } else {
@@ -291,6 +314,22 @@ export class MockWorkflowEngine {
     return structuredClone(run);
   }
 
+  /** Stores the answers on the waiting answer step and moves on, like the bridge's answers route. */
+  answer(runId: string, answers: string[], note?: string): Run {
+    const run = this.require(runId);
+    const workflow = this.workflows.find((wf) => wf.id === run.workflowId);
+    const def = workflow?.steps.find((s) => s.id === run.currentStepId);
+    const step = this.step(run, run.currentStepId);
+    if (run.state !== "needs_you" || def?.kind !== "answer" || !step) throw new Error("the run is not waiting for answers");
+    const questions = step.questions ?? [];
+    if (answers.length > questions.length) throw new Error("more answers than questions");
+    step.answers = questions.map((_, i) => answers[i]?.trim() || NO_ANSWER);
+    step.reviewNote = note?.trim() || null;
+    step.status = "done";
+    this.advanceFrom(run);
+    return structuredClone(run);
+  }
+
   /** Finishes the current step as if its timer fired (test and dev driver). */
   advance(runId: string): void {
     const run = this.require(runId);
@@ -300,6 +339,7 @@ export class MockWorkflowEngine {
       step.status = "done";
       step.output += `${step.stepId} finished.\n`;
       step.diffStat = "1 file changed, 3 insertions(+)";
+      if (this.feedsAnswerStep(run, step.stepId)) step.questions = structuredClone(MOCK_QUESTIONS);
     }
     this.advanceFrom(run);
   }
@@ -337,13 +377,32 @@ export class MockWorkflowEngine {
     const step = this.step(run, stepId);
     if (!step) return;
     step.output += `Started ${def?.slug ?? stepId}.\n`;
-    if (def?.kind === "review") {
+    if (def?.kind === "answer" && workflow) {
+      const index = workflow.steps.indexOf(def);
+      const asked = this.step(run, workflow.steps[askerIndex(workflow.steps, index)]?.id ?? null)?.questions;
+      if (!asked || asked.length === 0) {
+        step.status = "skipped";
+        step.output += "--- the agent asked no questions ---\n";
+        this.advanceFrom(run);
+        return;
+      }
+      step.questions = structuredClone(asked);
+    }
+    if (def?.kind === "review" || def?.kind === "answer") {
       run.state = "needs_you";
       step.status = "needs_you";
       return;
     }
     step.status = "running";
     this.schedule(run);
+  }
+
+  /** Whether the next step is an answer step that asks from `stepId`. */
+  private feedsAnswerStep(run: Run, stepId: string): boolean {
+    const steps = this.workflows.find((wf) => wf.id === run.workflowId)?.steps ?? [];
+    const index = steps.findIndex((s) => s.id === stepId);
+    const next = steps[index + 1];
+    return next?.kind === "answer" && askerIndex(steps, index + 1) === index;
   }
 
   private schedule(run: Run): void {

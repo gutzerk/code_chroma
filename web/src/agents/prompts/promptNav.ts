@@ -94,20 +94,57 @@ function promptKey(text: string): string {
   return compact(text.trim().replace(/^!/, "")).slice(0, MATCH_CHARS);
 }
 
-/** Each prompt's echo row, or null when it is not in the buffer; matched newest first, so a repeated prompt maps to its own echo even after old rows leave the scrollback. */
-export function findPromptLines(bufferLines: readonly string[], prompts: readonly { text: string }[]): (number | null)[] {
+/** Shortest cut-off echo (`…` ending, like the pinned header row) still trusted to name a prompt. */
+const MIN_TRUNCATED_CHARS = 12;
+
+/** Whether an echo's key stands for the prompt's key: equal, or an ellipsis-cut start of it. */
+function keysMatch(echo: string, prompt: string): boolean {
+  if (!echo || !prompt) return false;
+  if (echo === prompt) return true;
+  const cut = echo.endsWith("…") ? echo.slice(0, -1) : null;
+  return cut !== null && cut.length >= MIN_TRUNCATED_CHARS && prompt.startsWith(cut);
+}
+
+function echoesIn(bufferLines: readonly string[]): { line: number; key: string }[] {
   const echoes: { line: number; key: string }[] = [];
   bufferLines.forEach((_, line) => {
     const key = echoKey(bufferLines, line);
     if (key) echoes.push({ line, key });
   });
+  return echoes;
+}
+
+/** The row where prompt `index` (1-based) echoes on a single screen: prompts repeat ("yes"), so the echo whose neighbours also match the prompts around it wins. */
+export function findPromptRow(bufferLines: readonly string[], prompts: readonly { text: string }[], index: number): number | null {
+  const own = prompts[index - 1] ? promptKey(prompts[index - 1].text) : "";
+  const echoes = echoesIn(bufferLines);
+  const candidates = echoes.flatMap((e, j) => (keysMatch(e.key, own) ? [j] : []));
+  let best: { row: number; score: number } | null = null;
+  for (const j of candidates) {
+    let score = 0;
+    echoes.forEach((other, i) => {
+      if (i === j || other.line === 0) return;
+      const neighbour = prompts[index - 1 + (i - j)];
+      score += neighbour && keysMatch(other.key, promptKey(neighbour.text)) ? 1 : -1;
+    });
+    if (score < 0) continue;
+    const row = echoes[j].line;
+    const better = best === null || score > best.score || (score === best.score && best.row === 0 && row > 0);
+    if (better) best = { row, score };
+  }
+  return best?.row ?? null;
+}
+
+/** Each prompt's echo row, or null when it is not in the buffer; matched newest first, so a repeated prompt maps to its own echo even after old rows leave the scrollback. */
+export function findPromptLines(bufferLines: readonly string[], prompts: readonly { text: string }[]): (number | null)[] {
+  const echoes = echoesIn(bufferLines);
   const found: (number | null)[] = prompts.map(() => null);
   let below = echoes.length;
   for (let i = prompts.length - 1; i >= 0 && below > 0; i--) {
     const key = promptKey(prompts[i].text);
     if (!key) continue;
     for (let e = below - 1; e >= 0; e--) {
-      if (echoes[e].key !== key) continue;
+      if (!keysMatch(echoes[e].key, key)) continue;
       found[i] = echoes[e].line;
       below = e;
       break;

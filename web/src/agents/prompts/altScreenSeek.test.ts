@@ -116,6 +116,28 @@ describe("seekPromptOnAltScreen", () => {
     const row = await seekPromptOnAltScreen(tui.driver, PROMPTS, 1, () => false, 20);
 
     expect(row).toBeNull();
-    expect(tui.sent).toHaveLength(20);
+    expect(tui.sent.filter((key) => key === PAGE_UP)).toHaveLength(20);
+  });
+
+  it("leaves the screen where the seek began when the prompt is never found", async () => {
+    const tui = fakeTui(transcript(5), 6);
+    const before = tui.view();
+
+    const row = await seekPromptOnAltScreen(tui.driver, [...PROMPTS, { text: "never asked" }], 4);
+
+    expect(row).toBeNull();
+    expect(tui.view()).toEqual(before);
+  });
+
+  it("finds a repeated prompt by the prompts around it", async () => {
+    const asked = [{ text: "да" }, { text: "second question" }, { text: "да" }, { text: "third question" }];
+    const lines = ["banner", "", ...asked.flatMap((p, i) => [`❯ ${p.text}`, "", ...Array.from({ length: 3 }, (_, r) => `${r === 0 ? "●" : " "} answer ${i}.${r}`)])];
+    const tui = fakeTui(lines, 10, false);
+
+    const row = await seekPromptOnAltScreen(tui.driver, asked, 3);
+
+    expect(tui.view()[row!]).toBe("❯ да");
+    expect(tui.view()[row! + 1]).toBe("");
+    expect(tui.view()[row! + 2]).toBe("● answer 2.0");
   });
 });

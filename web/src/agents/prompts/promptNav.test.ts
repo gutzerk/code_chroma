@@ -4,6 +4,7 @@ import {
   clampIndex,
   filterPrompts,
   findPromptLines,
+  findPromptRow,
   formatTime,
   promptBlockHeight,
   replySummary,
@@ -123,5 +124,36 @@ describe("time", () => {
     const iso = new Date(2026, 10, 3, 9, 5).toISOString();
 
     expect([formatTime(iso), formatTime(null), formatTime("nope")]).toEqual(["09:05", "", ""]);
+  });
+});
+
+describe("findPromptRow", () => {
+  const RU = "Привет, это длинный русский запрос про то как работает навигация по сообщениям в окне агента, пожалуйста проверь";
+
+  it("matches a wrapped echo captured from fullscreen claude", () => {
+    const screen = [
+      "❯ Привет, это длинный русский запрос про то как работает навигация по сообщениям в окне агента, по…",
+      "⏺ - reply line 1 lorem ipsum dolor sit amet",
+      "❯ " + RU.slice(0, 94),
+      "  " + RU.slice(95),
+      "",
+    ];
+
+    expect(findPromptRow(screen, [{ text: RU }], 1)).toBe(2);
+  });
+
+  it("knows the pinned header row, cut off with an ellipsis, as the top row", () => {
+    const screen = ["❯ Привет, это длинный русский запрос про то как работает навигация по сообщениям в окне агента, по…", "  - reply"];
+
+    expect(findPromptRow(screen, [{ text: RU }], 1)).toBe(0);
+  });
+
+  it("picks the echo of a repeated prompt whose neighbours match", () => {
+    const prompts = [{ text: "да" }, { text: "alpha" }, { text: "да" }, { text: "beta" }];
+    const screen = ["❯ да", "", "⏺ ok", "❯ beta", "", "⏺ ok"];
+
+    const rows = [findPromptRow(screen, prompts, 1), findPromptRow(screen, prompts, 3)];
+
+    expect(rows).toEqual([null, 0]);
   });
 });

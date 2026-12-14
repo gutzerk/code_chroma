@@ -23,8 +23,8 @@ export type StepStatus =
 export interface WorkflowStepDef {
   id: string;
   slug: string;
-  kind: "agent" | "review";
-  /** May be "" for a review step. */
+  kind: StepKind;
+  /** May be "" for a review or answer step. */
   prompt: string;
   /** A skill of the project the agent is told to use for this step. */
   skill?: string | null;
@@ -43,8 +43,25 @@ export interface WorkflowStepDef {
   showSummary?: boolean;
   /** Review step: step id a send-back reruns from (null = default target). */
   sendBackTo?: string | null;
+  /** Answer step: the earlier agent step whose questions it shows (null = nearest earlier agent step). */
+  askFrom?: string | null;
   /** Agent step: the one value asked for when the run starts; `{{name}}` in this step's prompt is replaced by it. */
   input?: WorkflowInput | null;
+}
+
+/** An agent works; a review step shows the work to you; an answer step shows you the previous agent's questions. */
+export type StepKind = "agent" | "review" | "answer";
+
+/** Whether a step waits on you instead of running an agent (review or answer). */
+export function waitsForUser(kind: StepKind | undefined): boolean {
+  return kind === "review" || kind === "answer";
+}
+
+/** The agent step an answer step at `index` asks from, or -1. */
+export function askerIndex(steps: WorkflowStepDef[], index: number): number {
+  const from = steps[index]?.askFrom;
+  if (!from) return nearestAgentBefore(steps, index);
+  return steps.findIndex((s, j) => j < index && s.id === from && s.kind === "agent");
 }
 
 /** "continue" resumes the nearest earlier agent step; "continue:<stepId>" names it. */
@@ -123,6 +140,10 @@ export interface StepRecord {
   result?: string | null;
   /** What the user wrote when approving this gate step; the bridge passes it to the next agent step. */
   reviewNote?: string | null;
+  /** Questions an agent step left for the answer step after it, or the answer step's copy of them. */
+  questions?: StepQuestion[] | null;
+  /** Answer step: the user's answer to each question, in order. */
+  answers?: string[] | null;
   /** Set on a step kept from an earlier attempt of a redo. */
   fromAttempt?: number | null;
   /** Token counts of the step's session; context = input + cache read + cache creation. */
@@ -133,6 +154,12 @@ export interface StepRecord {
   chainLength?: number | null;
   /** The bridge's verdict that the chain is long or the context is near the model's window (WorkflowLimits). */
   chainWarning?: boolean | null;
+}
+
+/** One question an agent step asks the user, with optional suggested answers. */
+export interface StepQuestion {
+  text: string;
+  options?: string[] | null;
 }
 
 export interface StepUsage {

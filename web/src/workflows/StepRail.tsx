@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
 import { useOptionalAgentClient } from "../agents/AgentClientContext";
 import { openStepAgent } from "../agents/launchAgent";
-import type { Run, StepRecord, WorkflowDef } from "./types";
+import { AnsweredList } from "./AnswerForm";
+import { waitsForUser, type Run, type StepRecord, type WorkflowDef } from "./types";
 import { listProviders } from "../llm-settings/llmSettingsClient";
 import { Icon } from "./icons";
 import {
@@ -84,6 +85,7 @@ function StepControls({
 }) {
   const [note, setNote] = useState("");
   const hasNote = note.trim().length > 0;
+  const isAnswer = def?.kind === "answer";
   return (
     <div id={panelId} className="step-controls" role="group" aria-label={`${slug} controls`}>
       {def?.skill && <p className="step-skill">{`Skill: ${def.skill}`}</p>}
@@ -94,7 +96,13 @@ function StepControls({
         </pre>
       )}
       {rowActions.length === 0 && !onOpenAgent && <p className="step-none">No actions right now.</p>}
-      {step.status === "needs_you" && (
+      {isAnswer && step.status === "needs_you" && (
+        <p className="step-note-hint" data-testid={`answer-above-${slug}`}>
+          Answer the questions in the form above the steps.
+        </p>
+      )}
+      {isAnswer && <AnsweredList step={step} slug={slug} />}
+      {step.status === "needs_you" && !isAnswer && (
         <label className="step-note">
           <span>Note</span>
           <textarea
@@ -128,7 +136,7 @@ function StepControls({
           className="step-action"
           data-testid={`open-agent-${slug}`}
           aria-label={`Open agent: ${slug}`}
-          title="Opens this step's agent session (forked) in the Agents tab, in the run worktree"
+          title="Opens this step's agent session (forked) in the Agents tab, in the run worktree. Answers typed here do not reach the next step; use the answer step."
           onClick={onOpenAgent}
         >
           <Icon name="agent" />
@@ -201,7 +209,7 @@ export function StepRail({
         const expanded = expandedStepId === step.stepId;
         const current = !readOnly && run.currentStepId === step.stepId;
         const hasBreakpoint = run.breakpoints.includes(step.stepId);
-        const rowActions = readOnly ? [] : stepActions(run, step);
+        const rowActions = readOnly ? [] : stepActions(run, step, def?.kind);
         const panelId = `step-panel-${run.id}-${step.stepId}`;
         const between = defIndex >= 0 ? betweenLabel(workflow.steps, defIndex, previousSlug) : null;
         const modeLabel = defIndex >= 0 ? stepModeLabel(workflow.steps, defIndex, (id) => providerLabels[id] ?? id, step.usage?.model) : null;
@@ -212,7 +220,7 @@ export function StepRail({
           agentClient && sessionId && canOpenAgent(def, step)
             ? () => void openStepAgent(agentClient, `${slug} ${run.id}`, run.id, sessionId)
             : undefined;
-        const yours = def?.kind === "review";
+        const yours = waitsForUser(def?.kind);
         const summary = step.status === "done" ? summaryLine(step.result?.trim() || step.output) : "";
         const handedOver = showOutput && (step.status === "needs_you" || expanded) ? handoverFor(run, workflow, index) : null;
         const live = step.status === "running" ? liveLines(step.output) : [];
@@ -276,7 +284,7 @@ export function StepRail({
                   </span>
                   {def && (
                     <span className="step-sub" data-yours={yours || undefined}>
-                      {yours ? (step.status === "pending" || step.status === "needs_you" ? "Your step · approve or send back" : "Your step") : <span data-testid={`mode-${slug}`}>{modeLabel}</span>}
+                      {yours ? (step.status === "pending" || step.status === "needs_you" ? (def.kind === "answer" ? "Your step · answer the questions" : "Your step · approve or send back") : "Your step") : <span data-testid={`mode-${slug}`}>{modeLabel}</span>}
                     </span>
                   )}
                   {(badge || chip) && (

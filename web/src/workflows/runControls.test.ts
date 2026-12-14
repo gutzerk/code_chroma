@@ -15,6 +15,7 @@ import {
   canStopAfter,
   stepPosition,
   stepModeLabel,
+  waitsForAnswers,
   type StepAction,
 } from "./runControls";
 import type { Run, RunState, StepRecord, StepStatus, WorkflowDef, WorkflowStepDef } from "./types";
@@ -267,5 +268,35 @@ describe("noteTarget", () => {
 
     expect(target).toBeNull();
     expect(noteHint(target)).toContain("only stored");
+  });
+});
+
+describe("answer steps", () => {
+  const steps: WorkflowStepDef[] = [
+    { id: "a", slug: "plan", kind: "agent", prompt: "p" },
+    { id: "b", slug: "ask", kind: "answer", prompt: "" },
+    { id: "c", slug: "build", kind: "agent", prompt: "b" },
+  ];
+
+  it("labels the step, its mode and the waiting banner", () => {
+    const run = { state: "needs_you", currentStepId: "b", stopAfter: null } as Run;
+
+    const between = betweenLabel(steps, 1);
+    const mode = stepMode(steps[1], 1);
+    const banner = stateBanner(run, () => "ask", true);
+
+    expect(between).toBe("You answer step 1's questions");
+    expect(mode).toBe("answers");
+    expect(banner).toBe("ask is waiting for your answers.");
+  });
+
+  it("waitsForAnswers is true only while the run waits on an answer step", () => {
+    const wf = { id: "w", name: "W", steps } as WorkflowDef;
+    const run = (state: RunState, currentStepId: string) => ({ state, currentStepId }) as Run;
+
+    const flags = [run("needs_you", "b"), run("running", "b"), run("needs_you", "a")].map((r) => waitsForAnswers(r, wf));
+
+    expect(flags).toEqual([true, false, false]);
+    expect(waitsForAnswers(run("needs_you", "b"), undefined)).toBe(false);
   });
 });

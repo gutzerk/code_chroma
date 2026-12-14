@@ -15,6 +15,7 @@ import {
   nearestAgentBefore,
   workflowInputs,
   type AgentMode,
+  askerIndex, waitsForUser,
   type SkillInfo, type WorkflowDef, type WorkflowInput, type WorkflowStepDef } from "./types";
 import "./workflows.css";
 import "./WorkflowEditorDialog.css";
@@ -38,6 +39,7 @@ export function validateDraft(name: string, steps: StepDraft[]): Errors {
     const needsPrompt = step.kind === "agent";
     const missing = [!step.slug.trim() && "title", needsPrompt && !step.prompt.trim() && "instructions"].filter(Boolean);
     if (missing.length > 0) (errors.steps ??= {})[i] = `Fill in the ${missing.join(" and ")}.`;
+    else if (step.kind === "answer" && askerIndex(steps, i) < 0) (errors.steps ??= {})[i] = "Put an agent step before this one: its questions are what you answer here.";
   });
   return errors;
 }
@@ -115,7 +117,8 @@ export function stepMeta(steps: StepDraft[], i: number, providers: ProviderInfo[
 /** The Send back explanation for review step `at`: which step it reruns and whose agent resumes. */
 function sendBackHint(steps: StepDraft[], at: number): string | null {
   const chosen = steps.findIndex((s, j) => j < at && s.id === steps[at].sendBackTo && s.kind === "agent");
-  const target = chosen >= 0 ? chosen : nearestAgentBefore(steps, at);
+  const fallback = steps[at].kind === "answer" ? askerIndex(steps, at) : nearestAgentBefore(steps, at);
+  const target = chosen >= 0 ? chosen : fallback;
   if (target < 0) return null;
   const prior = nearestAgentBefore(steps, target);
   if (prior < 0) return `Resets the code to before step ${target + 1} and reruns it with a fresh agent.`;
@@ -126,6 +129,7 @@ function sendBackHint(steps: StepDraft[], at: number): string | null {
 export function connector(steps: StepDraft[], index: number): { text: string; tone: "handoff" | "you" | "continue" } | null {
   const next = steps[index];
   if (next.kind === "review") return { text: "diff → you", tone: "you" };
+  if (next.kind === "answer") return { text: "questions → you", tone: "you" };
   const mode = agentMode(next.agent);
   if (mode === "new") return null;
   if (mode === "continue") {
@@ -238,7 +242,7 @@ export function WorkflowEditorDialog({
     const gone = steps[i].id;
     const next = steps
       .filter((_, j) => j !== i)
-      .map((s) => (s.sendBackTo === gone ? { ...s, sendBackTo: null } : s))
+      .map((s) => ({ ...s, sendBackTo: s.sendBackTo === gone ? null : s.sendBackTo, askFrom: s.askFrom === gone ? null : s.askFrom }))
       .map((s) => (s.agent === `continue:${gone}` ? { ...s, agent: "continue" as const } : s));
     setSteps(next);
     setSelected(Math.max(0, i - 1));
@@ -250,13 +254,22 @@ export function WorkflowEditorDialog({
     inputs: [],
     steps: steps.map((s, i): WorkflowStepDef => {
       const base = { id: s.id, kind: s.kind, slug: s.slug.trim().replace(/\s+/g, "-") };
+      const earlierAgent = (id: string | null | undefined) => steps.slice(0, i).some((e) => e.id === id && e.kind === "agent");
+      if (s.kind === "answer") {
+        return {
+          ...base,
+          prompt: "",
+          askFrom: earlierAgent(s.askFrom) ? s.askFrom : null,
+          sendBackTo: earlierAgent(s.sendBackTo) ? s.sendBackTo : null,
+        };
+      }
       if (s.kind === "review") {
         return {
           ...base,
           prompt: "",
           showDiff: s.showDiff ?? false,
           showSummary: s.showSummary ?? false,
-          sendBackTo: steps.slice(0, i).some((e) => e.id === s.sendBackTo && e.kind === "agent") ? s.sendBackTo : null,
+          sendBackTo: earlierAgent(s.sendBackTo) ? s.sendBackTo : null,
         };
       }
       return {
@@ -338,7 +351,7 @@ export function WorkflowEditorDialog({
   const sourceOptions = steps.flatMap((s, j) => ((j < at && s.kind === "agent") || j === target ? [j] : []));
   const sourceLabel = (j: number) => {
     const s = steps[j];
-    const note = s.kind === "review" ? " (you)" : j > at ? " (later step)" : s.provider ? ` (${providerName(providers, s.provider)})` : "";
+    const note = waitsForUser(s.kind) ? " (you)" : j > at ? " (later step)" : s.provider ? ` (${providerName(providers, s.provider)})` : "";
     return `Step ${j + 1} · ${s.slug || "untitled"}${note}`;
   };
   const providerOptions = (providers ?? []).filter((p) => p.kind === "cli" || p.id === step.provider);
@@ -348,7 +361,7 @@ export function WorkflowEditorDialog({
   const listed = Boolean(catalog?.supported && catalog.models.length > 0);
   const modelOptions = [...(catalog?.models ?? [])];
   if (step.model && !modelOptions.some((m) => m.id === step.model)) modelOptions.push({ id: step.model, label: null });
-  const backHint = step.kind === "review" ? sendBackHint(steps, at) : null;
+  const backHint = waitsForUser(step.kind) ? sendBackHint(steps, at) : null;
 
   return (
     <ModalDialog label="Workflow editor" className="wfe" onDismiss={busy || confirmDiscard || confirmDelete ? undefined : requestClose}>
@@ -463,16 +476,16 @@ export function WorkflowEditorDialog({
                 Who does it
               </span>
               <div className="wfe-segment" role="radiogroup" aria-labelledby="who-label">
-                {(["agent", "review"] as const).map((kind) => (
+                {(["agent", "review", "answer"] as const).map((kind) => (
                   <button
                     key={kind}
                     type="button"
                     role="radio"
                     aria-checked={step.kind === kind}
                     data-kind={kind}
-                    onClick={() => patch(at, { kind, ...(kind === "review" ? { skill: "" } : {}) })}
+                    onClick={() => patch(at, { kind, ...(kind !== "agent" ? { skill: "" } : {}) })}
                   >
-                    {kind === "agent" ? "Agent" : "You"}
+                    {kind === "agent" ? "Agent" : kind === "review" ? "You" : "Answers"}
                   </button>
                 ))}
               </div>
@@ -606,12 +619,29 @@ export function WorkflowEditorDialog({
                   <path d="M4 21a8 8 0 0 1 16 0" />
                 </svg>
                 <div>
-                  <div className="wfe-info-title">The run waits for you here</div>
+                  <div className="wfe-info-title">{step.kind === "answer" ? "The run waits for your answers here" : "The run waits for you here"}</div>
                   <div className="wfe-info-text">
-                    No instructions needed. You&apos;ll get a notification and choose Approve to continue, or Send back with a note.
+                    {step.kind === "answer"
+                      ? "The agent step before lists its open questions. You answer each one in the right panel, and the next agent step gets every question with your answer. With no questions the step is skipped."
+                      : "No instructions needed. You'll get a notification and choose Approve to continue, or Send back with a note."}
                   </div>
                 </div>
               </div>
+              {step.kind === "answer" && (
+                <label className="wfe-field wfe-narrow">
+                  <span className="wfe-label">Questions from</span>
+                  <select className="wfe-input" data-testid="ask-from" value={step.askFrom ?? ""} onChange={(e) => patch(at, { askFrom: e.target.value || null })}>
+                    <option value="">The previous agent step</option>
+                    {earlierAgents.map((a) => (
+                      <option key={a.id} value={a.id}>
+                        {`Step ${steps.indexOf(a) + 1} · ${a.slug || "untitled"}`}
+                      </option>
+                    ))}
+                  </select>
+                  <span className="wfe-hint-block">That step is told to list its questions instead of asking in chat.</span>
+                </label>
+              )}
+              {step.kind === "review" && (
               <fieldset className="wfe-fieldset">
                 <legend className="wfe-label">When it&apos;s your turn, show</legend>
                 <label className="wfe-check" data-tone="you">
@@ -623,6 +653,7 @@ export function WorkflowEditorDialog({
                   <span>{at > 0 ? `Step ${at} agent's summary` : "The previous agent's summary"}</span>
                 </label>
               </fieldset>
+              )}
               <label className="wfe-field wfe-narrow">
                 <span className="wfe-label">Send back reruns</span>
                 <select className="wfe-input" value={step.sendBackTo ?? ""} onChange={(e) => patch(at, { sendBackTo: e.target.value || null })}>

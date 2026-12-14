@@ -1,5 +1,6 @@
 import type { IconName } from "./icons";
-import { agentMode, continueSourceIndex, continueTargetIndex, type Run, type RunState, type StepRecord, type StepStatus, type WorkflowDef, type WorkflowStepDef } from "./types";
+import type { AnswerDraft } from "./workflowStore";
+import { agentMode, askerIndex, continueSourceIndex, continueTargetIndex, waitsForUser, type Run, type RunState, type StepKind, type StepRecord, type StepStatus, type WorkflowDef, type WorkflowStepDef } from "./types";
 
 /** One action a step row or the run header can offer. */
 export type StepAction =
@@ -62,8 +63,8 @@ export function showBreakpointToggle(step: StepRecord): boolean {
   return step.status === "pending";
 }
 
-/** Actions offered on one step row, per its status and the run around it. */
-export function stepActions(run: Run, step: StepRecord): StepAction[] {
+/** Actions offered on one step row, per its status, its kind and the run around it; an answer step is finished from its form, never approved bare. */
+export function stepActions(run: Run, step: StepRecord, kind?: StepKind): StepAction[] {
   switch (step.status) {
     case "pending":
       return run.state === "stopped" || run.state === "held" ? ["resumeFrom", "skip"] : ["skip"];
@@ -76,7 +77,7 @@ export function stepActions(run: Run, step: StepRecord): StepAction[] {
     case "stopped":
       return ["resumeFrom", "skip"];
     case "needs_you":
-      return ["approve", "sendBack", "skip"];
+      return kind === "answer" ? ["skip"] : ["approve", "sendBack", "skip"];
     case "stopping":
     case "done":
     case "skipped":
@@ -95,7 +96,7 @@ export function headerToggle(state: RunState): HeaderToggle {
 
 /** "4 steps · 3 agent · 1 you" */
 export function stepSummary(steps: { kind: string }[]): string {
-  const you = steps.filter((s) => s.kind === "review").length;
+  const you = steps.filter((s) => waitsForUser(s.kind as WorkflowStepDef["kind"])).length;
   const agent = steps.length - you;
   const parts = [`${steps.length} step${steps.length === 1 ? "" : "s"}`];
   if (agent) parts.push(`${agent} agent`);
@@ -113,8 +114,8 @@ export function canStopRun(state: RunState): boolean {
   return state === "running" || state === "paused" || state === "held" || state === "needs_you";
 }
 
-/** The banner sentence for a non-running state, or null when nothing needs saying. */
-export function stateBanner(run: Run, stepLabel: (stepId: string | null) => string): string | null {
+/** The banner sentence for a non-running state, or null when nothing needs saying; `answers` when the waiting step is an answer step. */
+export function stateBanner(run: Run, stepLabel: (stepId: string | null) => string, answers = false): string | null {
   const current = stepLabel(run.currentStepId);
   switch (run.state) {
     case "paused":
@@ -126,7 +127,7 @@ export function stateBanner(run: Run, stepLabel: (stepId: string | null) => stri
     case "stopped":
       return `Stopped at ${current}. Partial changes are kept uncommitted.`;
     case "needs_you":
-      return `${current} is waiting for your review.`;
+      return answers ? `${current} is waiting for your answers.` : `${current} is waiting for your review.`;
     case "done":
       return "Run complete.";
     case "running":
@@ -139,6 +140,10 @@ export function betweenLabel(steps: WorkflowStepDef[], index: number, previousSl
   const def = steps[index];
   if (!def || index <= 0) return null;
   if (def.kind === "review") return `You review the diff from step ${index}`;
+  if (def.kind === "answer") {
+    const asker = askerIndex(steps, index);
+    return asker < 0 ? "You answer the agent's questions" : `You answer step ${asker + 1}'s questions`;
+  }
   const mode = agentMode(def.agent);
   if (mode === "new") return "Fresh start · no context";
   if (mode === "continue") {
@@ -150,6 +155,23 @@ export function betweenLabel(steps: WorkflowStepDef[], index: number, previousSl
 
 /** Longest approve/send-back note the bridge accepts (`ReviewNotes.MaxChars`). */
 export const REVIEW_NOTE_MAX = 4000;
+
+/** Longest single answer the bridge accepts (`StepQuestions.MaxAnswerChars`). */
+export const ANSWER_MAX = 4000;
+
+/** The draft key of one answer step in one run. */
+export function draftKey(runId: string, stepId: string): string {
+  return `${runId}:${stepId}`;
+}
+
+/** What Send back carries from an answer step: every typed answer under its question, then the extra note, so nothing typed is lost. */
+export function sendBackNote(step: StepRecord, draft: AnswerDraft): string {
+  const pairs = (step.questions ?? [])
+    .map((q, i) => ({ q: q.text, a: draft.answers[i]?.trim() ?? "" }))
+    .filter((p) => p.a)
+    .map((p) => `${p.q}\n${p.a}`);
+  return [...pairs, draft.note.trim()].filter(Boolean).join("\n\n");
+}
 
 /** Where an approve note goes: the next non-skipped agent step after `stepId` in the run's own step order (the definition only names kinds), or null. */
 export function noteTarget(run: Run, steps: WorkflowStepDef[], stepId: string): { index: number; slug: string } | null {
@@ -168,8 +190,9 @@ export function noteHint(target: { index: number; slug: string } | null): string
 }
 
 /** How a step gets its context, in the words the workflow lists and run timeline both use. */
-export function stepMode(def: WorkflowStepDef, index: number): "you" | "new" | "hand-off" | "continue" {
+export function stepMode(def: WorkflowStepDef, index: number): "you" | "answers" | "new" | "hand-off" | "continue" {
   if (def.kind === "review") return "you";
+  if (def.kind === "answer") return "answers";
   const mode = index === 0 ? "new" : agentMode(def.agent);
   return mode === "handoff" ? "hand-off" : mode;
 }
@@ -274,14 +297,19 @@ export interface HandoverResult {
   text: string;
 }
 
+/** Whether the run waits on you to answer an answer step's questions. */
+export function waitsForAnswers(run: Run, workflow: WorkflowDef | undefined): boolean {
+  return run.state === "needs_you" && workflow?.steps.find((s) => s.id === run.currentStepId)?.kind === "answer";
+}
+
 /** First non-empty line of a step's output, the one-line summary a finished card shows. */
 export function summaryLine(output: string): string {
   return output.split("\n").map((l) => l.trim()).find((l) => l && !l.startsWith("---")) ?? "";
 }
 
-/** What a review step shows: the nearest earlier finished agent step's result; null for any other step. */
+/** What a review or answer step shows: the nearest earlier finished agent step's result; null for any other step. */
 export function handoverFor(run: Run, workflow: WorkflowDef, index: number): HandoverResult | null {
-  if (workflow.steps.find((s) => s.id === run.steps[index]?.stepId)?.kind !== "review") return null;
+  if (!waitsForUser(workflow.steps.find((s) => s.id === run.steps[index]?.stepId)?.kind)) return null;
   for (let i = index - 1; i >= 0; i--) {
     const record = run.steps[i];
     const def = workflow.steps.find((s) => s.id === record.stepId);

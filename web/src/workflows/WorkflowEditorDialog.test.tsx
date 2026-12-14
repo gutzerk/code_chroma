@@ -438,4 +438,25 @@ describe("new step defaults", () => {
 
     expect((screen.getByLabelText("Provider") as HTMLSelectElement).value).toBe("claude");
   });
+
+  it("makes an answer step that asks from an earlier agent step and saves it without instructions", async () => {
+    const client = fakeClient();
+    open(client, { workflow: existing, onClose: vi.fn() });
+    fireEvent.click(screen.getByRole("button", { name: "Step 3: Check" }));
+    fireEvent.click(screen.getByRole("radio", { name: "Answers" }));
+
+    fireEvent.change(screen.getByTestId("ask-from"), { target: { value: "a" } });
+    fireEvent.click(screen.getByRole("button", { name: /^Save( changes)?$/ }));
+
+    await waitFor(() => expect(client.updateWorkflow).toHaveBeenCalled());
+    expect(client.updateWorkflow.mock.calls[0][0].steps[2]).toMatchObject({ kind: "answer", prompt: "", askFrom: "a", sendBackTo: null });
+    expect(screen.queryByLabelText(/^Instructions/)).toBeNull();
+    expect(screen.getByTestId("between-2")).toHaveTextContent("questions → you");
+  });
+
+  it("refuses an answer step with no agent step before it", () => {
+    const errors = validateDraft("X", [draft({ kind: "answer", prompt: "" }), draft({ id: "y" })]);
+
+    expect(errors.steps?.[0]).toMatch(/Put an agent step before this one/);
+  });
 });

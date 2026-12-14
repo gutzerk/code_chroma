@@ -249,6 +249,9 @@ export abstract class DelegatingEngineClient implements EngineClient {
   reviewRun(runId: string, decision: ReviewDecision, note?: string): Promise<Run> {
     return this.inner.reviewRun(runId, decision, note);
   }
+  answerRun(runId: string, answers: string[], note?: string): Promise<Run> {
+    return this.inner.answerRun(runId, answers, note);
+  }
   sendRunMessage(runId: string, target: string, text: string): Promise<MessageReply> {
     return this.inner.sendRunMessage(runId, target, text);
   }

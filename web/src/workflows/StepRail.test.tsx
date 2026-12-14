@@ -346,4 +346,21 @@ describe("StepRail agent sessions", () => {
     await waitFor(() => expect(spy).toHaveBeenCalledWith("plan r1", "r1", "sess-1"));
     await waitFor(() => expect(agentStore.getAgents().some((a) => a.fork_session === "sess-1")).toBe(true));
   });
+
+  it("an answer step waiting on you offers no bare approve and points to the form; a finished one lists the answers", () => {
+    const answerFlow: WorkflowDef = { ...workflow, steps: [workflow.steps[0], { id: "s2", slug: "ask", kind: "answer", prompt: "" }] };
+    const questions = [{ text: "Which db?" }];
+    const run = makeRun([step("s1", "done"), step("s2", "needs_you", { questions })], { state: "needs_you", currentStepId: "s2" });
+    render(<StepRail run={run} workflow={answerFlow} actions={fakeActions() as unknown as WorkflowActions} expandedStepId="s2" onToggle={() => {}} />);
+    const done = makeRun([step("s1", "done"), step("s2", "done", { questions, answers: ["pg"] })], { state: "done", currentStepId: null });
+
+    const waiting = { approve: screen.queryByTestId("action-approve-ask"), hint: screen.getByTestId("answer-above-ask"), note: screen.queryByTestId("step-note-ask") };
+    cleanup();
+    render(<StepRail run={done} workflow={answerFlow} actions={fakeActions() as unknown as WorkflowActions} expandedStepId="s2" onToggle={() => {}} />);
+
+    expect(waiting.approve).toBeNull();
+    expect(waiting.note).toBeNull();
+    expect(waiting.hint).toBeTruthy();
+    expect(screen.getByTestId("answered-ask")).toHaveTextContent("Which db?pg");
+  });
 });

@@ -113,4 +113,34 @@ public class ReviewNotesTests
 
         Assert.Equal(expected, normalized);
     }
+
+    [Fact]
+    public void An_answer_step_passes_every_question_with_its_answer_and_the_extra_note()
+    {
+        var def = Def(("plan", "agent"), ("ask", "answer"), ("build", "agent"));
+        var ask = new StepRecord
+        {
+            StepId = "ask", Status = "done", ReviewNote = "be quick",
+            Questions = [new StepQuestion { Text = "Which db?" }, new StepQuestion { Text = "Keep API?\nfor clients" }],
+            Answers = ["postgres\nversion 16", StepQuestions.NoAnswer],
+        };
+        List<StepRecord> records = [Rec("plan"), ask, Rec("build", "pending")];
+
+        var notes = ReviewNotes.Build(def, records, 2);
+
+        Assert.Equal(
+            "Questions from plan and the user's answers:\n1. Q:\n> Which db?\n   A: postgres\n      version 16\n2. Q:\n> Keep API?\n> for clients\n   A: " +
+            StepQuestions.NoAnswer + "\nAlso:\nbe quick", notes);
+    }
+
+    [Fact]
+    public void A_skipped_answer_step_adds_nothing()
+    {
+        var def = Def(("plan", "agent"), ("ask", "answer"), ("build", "agent"));
+        List<StepRecord> records = [Rec("plan"), Rec("ask", "skipped"), Rec("build", "pending")];
+
+        var notes = ReviewNotes.Build(def, records, 2);
+
+        Assert.Null(notes);
+    }
 }

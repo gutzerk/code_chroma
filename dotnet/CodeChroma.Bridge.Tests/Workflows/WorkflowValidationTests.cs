@@ -1,3 +1,5 @@
+using System.Text.Json;
+using CodeChroma.Bridge.Tests.Contract;
 using CodeChroma.Bridge.Workflows;
 
 namespace CodeChroma.Bridge.Tests.Workflows;
@@ -105,5 +107,57 @@ public sealed class WorkflowValidationTests
         var lengths = Enumerable.Range(0, def.Steps.Count).Select(i => StepAgents.ChainLength(def, i)).ToList();
 
         Assert.Equal([1, 1, 2, 3], lengths);
+    }
+
+    private static WorkflowStep Answer(string id, string? askFrom = null) => new() { Id = id, Slug = id, Kind = StepAgents.AnswerKind, AskFrom = askFrom };
+
+    [Fact]
+    public void An_answer_step_after_an_agent_step_is_valid()
+    {
+        var def = Def(Agent("plan"), Answer("ask", "plan"), Agent("build", StepAgents.Handoff));
+
+        var error = WorkflowValidation.Validate(def, AdapterOf);
+
+        Assert.Null(error);
+    }
+
+    [Theory]
+    [InlineData("first")]
+    [InlineData("askFrom-later")]
+    [InlineData("askFrom-review")]
+    [InlineData("prompt")]
+    [InlineData("provider")]
+    [InlineData("askFrom-on-agent")]
+    public void A_bad_answer_step_is_refused(string scenario)
+    {
+        var def = scenario switch
+        {
+            "first" => Def(Answer("ask"), Agent("build")),
+            "askFrom-later" => Def(Agent("plan"), Answer("ask", "build"), Agent("build")),
+            "askFrom-review" => Def(Agent("plan"), Review("check"), Answer("ask", "check")),
+            "prompt" => Def(Agent("plan"), Answer("ask")),
+            "provider" => Def(Agent("plan"), Answer("ask")),
+            _ => Def(Agent("plan"), Agent("build")),
+        };
+        if (scenario == "prompt") def.Steps[1].Prompt = "do it";
+        if (scenario == "provider") def.Steps[1].Provider = "claude-a";
+        if (scenario == "askFrom-on-agent") def.Steps[1].AskFrom = "plan";
+
+        var error = WorkflowValidation.Validate(def, AdapterOf);
+
+        Assert.NotNull(error);
+    }
+
+    [Fact]
+    public void The_workflow_skill_example_with_its_answer_step_is_valid()
+    {
+        var skill = File.ReadAllText(Path.Combine(ContractCases.FixtureDir, "..", "..", "..", "skills", "codechroma-workflow", "SKILL.md"));
+        var start = skill.IndexOf("```json\n", StringComparison.Ordinal) + "```json\n".Length;
+        var def = JsonSerializer.Deserialize<WorkflowDef>(skill[start..skill.IndexOf("```", start, StringComparison.Ordinal)], WorkflowJson.Options);
+
+        var error = WorkflowValidation.Validate(def, AdapterOf);
+
+        Assert.Null(error);
+        Assert.Contains(def!.Steps, s => s.Kind == StepAgents.AnswerKind);
     }
 }

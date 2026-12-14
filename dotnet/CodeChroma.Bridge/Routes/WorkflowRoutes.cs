@@ -168,6 +168,14 @@ public static class WorkflowRoutes
             return await MutateAsync(registry.Get(repoId), runners, runner => runner.Review(runId, decision, Str(body, "note")));
         });
 
+        app.MapPost("/repos/{repoId}/runs/{runId}/answers", async (string repoId, string runId, HttpRequest request, WorkspaceRegistry registry, WorkflowRunners runners) =>
+        {
+            var body = await Reply.LenientBody(request);
+            if (body["answers"] is not JsonArray list || list.Any(a => a is not null && !Json.IsString(a))) return Reply.Error(400, "answers must be a list of strings");
+            var answers = list.Select(a => Json.Str(a)).ToList();
+            return Mutate(registry.Get(repoId), runners, runner => runner.Answer(runId, answers, Str(body, "note")));
+        });
+
         app.MapPost("/repos/{repoId}/runs/{runId}/message", async (string repoId, string runId, HttpRequest request, WorkspaceRegistry registry, WorkflowRunners runners) =>
         {
             var body = await Reply.LenientBody(request);

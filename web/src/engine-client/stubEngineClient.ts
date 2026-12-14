@@ -133,6 +133,7 @@ export const WORKFLOW_STUB = {
   setBreakpoint: noRuns,
   resumeRunFrom: noRuns,
   reviewRun: noRuns,
+  answerRun: noRuns,
   sendRunMessage: noRuns,
   redoRun: noRuns,
   cancelRedo: noRuns,

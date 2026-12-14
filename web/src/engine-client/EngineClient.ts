@@ -265,6 +265,8 @@ export interface EngineClient {
   setBreakpoint(runId: string, stepId: string, on: boolean): Promise<Run>;
   resumeRunFrom(runId: string, stepId: string): Promise<Run>;
   reviewRun(runId: string, decision: ReviewDecision, note?: string): Promise<Run>;
+  /** Sends the answers to the waiting answer step (one per question, in order) and moves the run on. */
+  answerRun(runId: string, answers: string[], note?: string): Promise<Run>;
   /** Messages a step agent (a step id; "run" picks the step waiting for you, else the last one); never changes run state. */
   sendRunMessage(runId: string, target: string, text: string): Promise<MessageReply>;
   /** Confirms a proposed redo (POST .../redo); the old attempt is set aside and attempt n+1 starts. */
@@ -795,6 +797,10 @@ export class HttpEngineClient implements EngineClient {
 
   reviewRun(runId: string, decision: ReviewDecision, note?: string): Promise<Run> {
     return this.runCommand(runId, "review", note === undefined ? { decision } : { decision, note });
+  }
+
+  answerRun(runId: string, answers: string[], note?: string): Promise<Run> {
+    return this.runCommand(runId, "answers", note === undefined ? { answers } : { answers, note });
   }
 
   sendRunMessage(runId: string, target: string, text: string): Promise<MessageReply> {

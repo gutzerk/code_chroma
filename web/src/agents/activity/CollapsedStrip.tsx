@@ -2,6 +2,8 @@ import type { ReactNode } from "react";
 import type { AgentRecord } from "../../state/types";
 import { layoutStore } from "../../canvas/layout/layoutStore";
 import type { Run } from "../../workflows/types";
+import { waitsForAnswers } from "../../workflows/runControls";
+import { useWorkflows } from "../../workflows/workflowStore";
 import { agentStore } from "../agentStore";
 import { AgentLed } from "../AgentLed";
 import { STATUS_LABELS } from "../statusRollup";
@@ -54,6 +56,8 @@ export function CollapsedStrip({
   const working = agents.filter((a) => a.status === "working").length;
   const activeRuns = runs.filter((r) => !["done", "stopped"].includes(r.state)).length;
   const needsYou = runs.some((r) => r.state === "needs_you");
+  const workflows = useWorkflows();
+  const answers = runs.some((r) => waitsForAnswers(r, workflows.find((w) => w.id === r.workflowId)));
   return (
     <div className="activity-strip" data-testid="activity-reopen">
       <StripButton
@@ -66,7 +70,7 @@ export function CollapsedStrip({
         </span>
       </StripButton>
       <StripButton
-        label={`Open workflows (${runs.length} runs, ${activeRuns} active)`}
+        label={`Open workflows (${runs.length} runs, ${activeRuns} active${answers ? " · Waiting for your answers" : ""})`}
         onClick={() => onOpenTab("workflows")}
       >
         <WorkflowsIcon size={20} />
@@ -74,6 +78,7 @@ export function CollapsedStrip({
           className="activity-badge"
           data-active={activeRuns > 0}
           data-needs-you={needsYou}
+          data-answers={answers}
           data-testid="strip-workflows-count"
         >
           {needsYou ? "!" : activeRuns}

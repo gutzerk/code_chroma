@@ -93,10 +93,10 @@ public sealed partial class WorkflowRunner
         WorkflowStep? step = null;
         if (target is not ("run" or "")) step = h.Def.Steps.Find(s => s.Id == target || s.Slug == target);
         if (step is null && target is not ("run" or "")) throw new BridgeException(404, $"unknown step {target}");
-        step ??= h.Def.Steps.Find(s => s.Kind == "agent" && h.Run.Steps.Find(r => r.StepId == s.Id) is { Status: "needs_you", Report: { Status: not "done" } });
-        step ??= h.Def.Steps.FindLast(s => s.Kind == "agent" && h.Run.Steps.Find(r => r.StepId == s.Id)?.SessionId is not null);
+        step ??= h.Def.Steps.Find(s => s.Kind == StepAgents.AgentKind && h.Run.Steps.Find(r => r.StepId == s.Id) is { Status: "needs_you", Report: { Status: not "done" } });
+        step ??= h.Def.Steps.FindLast(s => s.Kind == StepAgents.AgentKind && h.Run.Steps.Find(r => r.StepId == s.Id)?.SessionId is not null);
         if (step is null) throw new BridgeException(409, "no step has an agent session to talk to yet");
-        if (step.Kind != "agent") throw new BridgeException(409, $"{step.Slug} is not an agent step");
+        if (step.Kind != StepAgents.AgentKind) throw new BridgeException(409, $"{step.Slug} is not an agent step");
         record = Record(h, step.Id);
         if (record.Status == "running") throw new BridgeException(409, $"{step.Slug} is still running; message it once it stops or asks you something");
         return step;
@@ -188,7 +188,21 @@ public sealed partial class WorkflowRunner
         Tool("propose_redo", "Suggest redoing from a step; the user confirms. Never redoes anything itself.",
             new JsonObject { ["from"] = new JsonObject { ["type"] = "string" }, ["note"] = new JsonObject { ["type"] = "string" } }, "from"),
         Tool("report_status", "Step agents only: report done, blocked or question (with a one-line note) when the step ends.",
-            new JsonObject { ["status"] = new JsonObject { ["type"] = "string", ["enum"] = new JsonArray(StepReports.Done, StepReports.Blocked, StepReports.Question) }, ["note"] = new JsonObject { ["type"] = "string" } }, "status"));
+            new JsonObject { ["status"] = new JsonObject { ["type"] = "string", ["enum"] = new JsonArray(StepReports.Done, StepReports.Blocked, StepReports.Question) }, ["note"] = new JsonObject { ["type"] = "string" } }, "status"),
+        Tool("ask_questions", "Step agents only: list the questions the user should answer in the next step (each with optional suggested answers), then finish the step.",
+            new JsonObject
+            {
+                ["questions"] = new JsonObject
+                {
+                    ["type"] = "array",
+                    ["items"] = new JsonObject
+                    {
+                        ["type"] = "object",
+                        ["properties"] = new JsonObject { ["text"] = new JsonObject { ["type"] = "string" }, ["options"] = new JsonObject { ["type"] = "array", ["items"] = new JsonObject { ["type"] = "string" } } },
+                        ["required"] = new JsonArray("text"),
+                    },
+                },
+            }, "questions"));
 
     private static JsonObject Tool(string name, string description, JsonObject properties, params string[] required) => new()
     {
@@ -221,6 +235,10 @@ public sealed partial class WorkflowRunner
                 case "report_status":
                     ReportStatus(runId, Json.Str(args["status"]), Json.Str(args["note"]));
                     text = "Status recorded.";
+                    break;
+                case "ask_questions":
+                    var count = AskQuestions(runId, StepQuestions.FromJson(args["questions"]));
+                    text = $"{count} questions recorded; the user answers them in the next step. Finish now.";
                     break;
                 default:
                     return ToolResult($"unknown tool: {name}", true);
@@ -280,6 +298,20 @@ public sealed partial class WorkflowRunner
         }
     }
 
+    /// <summary>Stores the running step's questions for the answer step after it; returns how many were kept.</summary>
+    public int AskQuestions(string runId, List<StepQuestion> questions)
+    {
+        lock (_lock)
+        {
+            var h = Require(runId);
+            if (h.Run.CurrentStepId is not { } id || Record(h, id) is not { Status: "running" or "paused" or "stopping" } record)
+                throw new BridgeException(409, "no step is running");
+            record.Questions = questions;
+            Persist(h, "run.step");
+            return questions.Count;
+        }
+    }
+
     public Run CancelRedo(string runId) => Command(runId, "run.step", h =>
     {
         h.Run.RedoProposal = null;
@@ -310,7 +342,7 @@ public sealed partial class WorkflowRunner
             if (!RunStateMachine.IsLegal(h.Run.State, command)) throw Illegal(h, verb);
             index = IndexOf(h, from);
             if (index < 0) throw new BridgeException(404, $"unknown step: {from}");
-            if (h.Def.Steps[index].Kind != "agent") throw new BridgeException(409, "only an agent step can be redone");
+            if (h.Def.Steps[index].Kind != StepAgents.AgentKind) throw new BridgeException(409, "only an agent step can be redone");
             checkpoint = h.Run.Steps.Find(s => s.StepId == from)?.CheckpointRef
                 ?? throw new BridgeException(409, "that step never started, so it has no checkpoint; resume the run instead");
             attempt = h.Run.Attempt;
@@ -382,7 +414,7 @@ public sealed partial class WorkflowRunner
             for (var i = IndexOf(h, step.Id) - 1; i >= 0; i--)
             {
                 var earlier = h.Def.Steps[i];
-                if (earlier.Kind != "agent" || earlier.Provider != step.Provider) continue;
+                if (earlier.Kind != StepAgents.AgentKind || earlier.Provider != step.Provider) continue;
                 if (Record(h, earlier.Id) is { Status: not "skipped", SessionId: { } earlierSession })
                     return Launch.Fork(adapter, earlierSession, earlier.Id);
             }
@@ -429,5 +461,6 @@ public sealed partial class WorkflowRunner
         StepId = s.StepId, Attempt = s.Attempt, Status = s.Status, Output = s.Output, DiffStat = s.DiffStat,
         CheckpointRef = s.CheckpointRef, SessionId = s.SessionId, FromAttempt = s.FromAttempt, Usage = s.Usage, ResumedFrom = s.ResumedFrom, Report = s.Report,
         Result = s.Result, ReviewNote = s.ReviewNote,
+        Questions = s.Questions is null ? null : StepQuestions.Copy(s.Questions), Answers = s.Answers?.ToList(),
     };
 }

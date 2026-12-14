@@ -34,7 +34,7 @@ public sealed class WorkflowRunnerTests : IDisposable
         var paths = UserPaths.Under(_repo.Sibling("stores"));
         var providers = _providers ??= new ProviderStore(paths);
         var resolver = new CliResolver(paths, providers, new CallSiteStore(paths, providers));
-        var runtime = new RuntimeEnvironment(() => new RuntimeSettings(null, 10, new Dictionary<string, string> { ["claude"] = _cli.ExePath }));
+        var runtime = new RuntimeEnvironment(() => new RuntimeSettings(null, 10, new Dictionary<string, string> { ["claude"] = _cli.ExePath, ["codex"] = _cli.ExePath }));
         var agents = new SkillAgents(resolver, runtime, new SkillRunSettings { FlushIntervalSeconds = 0.02 });
         return new WorkflowRunner(_repo.Root, agents["workflow-step"], message => { lock (_events) _events.Add(message["event"]!.GetValue<string>()); }, _ => _session,
             agents["workflow-chat"], runId => "http://127.0.0.1:1/mcp/" + runId, (_, _) => _usage);
@@ -45,7 +45,7 @@ public sealed class WorkflowRunnerTests : IDisposable
         var def = new WorkflowDef
         {
             Id = "wf", Name = "Test flow",
-            Steps = steps.Select(s => new WorkflowStep { Id = s.Id, Slug = s.Id, Kind = s.Kind, Prompt = "do " + s.Id }).ToList(),
+            Steps = steps.Select(s => new WorkflowStep { Id = s.Id, Slug = s.Id, Kind = s.Kind, Prompt = s.Kind == "answer" ? "" : "do " + s.Id }).ToList(),
         };
         var dir = Path.Combine(_repo.Root, ".codechroma", "workflows");
         Directory.CreateDirectory(dir);
@@ -726,16 +726,277 @@ public sealed class WorkflowRunnerTests : IDisposable
         Assert.Contains("run.message", _events);
     }
 
-    private async Task ReportFromStep(WorkflowRunner runner, string runId, int invocation, string status, string note)
+    private const string AskOutput = "plan ready\\n```questions\\n- Which database?\\n  * postgres\\n  * sqlite\\n- Keep the old API?\\n```";
+
+    private static List<string> ArgList(JsonObject invocation) => invocation["args"]!.AsArray().Select(a => a!.GetValue<string>()).ToList();
+
+    [Fact]
+    public async Task An_answer_step_shows_the_asked_questions_and_the_next_step_gets_every_answer()
     {
-        var args = _cli.Invocations()[invocation]["args"]!.AsArray().Select(a => a!.GetValue<string>()).ToList();
+        Define(("plan", "agent"), ("ask", "answer"), ("build", "agent"));
+        _cli.ScriptRuns([Stdout(Say(AskOutput)), ResultEvent(), Exit(0)], [ResultEvent(), Exit(0)]);
+        var runner = Runner();
+        var started = await runner.Start("wf");
+        await UntilState(runner, started.Id, "needs_you");
+        var parked = runner.Get(started.Id);
+
+        runner.Answer(started.Id, ["use postgres", " "], "be quick");
+        await UntilState(runner, started.Id, "done");
+
+        var asking = ArgList(_cli.Invocations()[0]);
+        var next = string.Join("\n", ArgList(_cli.Invocations()[1]));
+        Assert.Equal("ask", parked.CurrentStepId);
+        Assert.Equal(["Which database?", "Keep the old API?"], Step(parked, "ask").Questions!.Select(q => q.Text));
+        Assert.Equal(["postgres", "sqlite"], Step(parked, "ask").Questions![0].Options!);
+        Assert.Contains(asking, a => a.Contains("```questions") && a.Contains("ask_questions"));
+        Assert.Equal("AskUserQuestion", asking[asking.IndexOf("--disallowedTools") + 1]);
+        Assert.True(asking.FindIndex(a => a.Contains("do plan")) < asking.IndexOf("--disallowedTools"));
+        Assert.True(asking.IndexOf("--disallowedTools") < asking.IndexOf("--mcp-config"));
+        Assert.Contains("Questions from plan and the user's answers:\n1. Q:\n> Which database?\n   A: use postgres\n2. Q:\n> Keep the old API?\n   A: " + StepQuestions.NoAnswer + "\nAlso:\nbe quick", next);
+        Assert.Contains("Context from the previous step (plan)", next);
+        Assert.Equal(["use postgres", StepQuestions.NoAnswer], Step(runner.Get(started.Id), "ask").Answers!);
+    }
+
+    [Fact]
+    public async Task An_answer_step_is_skipped_when_the_agent_asked_nothing()
+    {
+        Define(("plan", "agent"), ("ask", "answer"), ("build", "agent"));
+        _cli.ScriptRuns([Stdout(Say("all clear")), ResultEvent(), Exit(0)], [ResultEvent(), Exit(0)]);
+        var runner = Runner();
+
+        var started = await runner.Start("wf");
+        await UntilState(runner, started.Id, "done");
+        var finished = runner.Get(started.Id);
+
+        Assert.Equal("skipped", Step(finished, "ask").Status);
+        Assert.Contains("plan asked no questions", Step(finished, "ask").Output);
+        Assert.Equal(2, _cli.Invocations().Count);
+    }
+
+    [Fact]
+    public async Task Questions_sent_through_ask_questions_win_over_a_questions_block()
+    {
+        Define(("plan", "agent"), ("ask", "answer"), ("build", "agent"));
+        var release = Path.Combine(_cli.Directory, "release");
+        _cli.ScriptRuns([BlockUntilFile(release), Stdout(Say(AskOutput)), ResultEvent(), Exit(0)], [ResultEvent(), Exit(0)]);
+        var runner = Runner();
+        var started = await runner.Start("wf");
+        await Until(() => _cli.Invocations().Count == 1, "step launch");
+        await CallStepTool(runner, started.Id, 0, "ask_questions", new JsonObject { ["questions"] = new JsonArray(new JsonObject { ["text"] = "Ship today?" }) });
+        File.WriteAllText(release, "go");
+
+        await UntilState(runner, started.Id, "needs_you");
+
+        Assert.Equal(["Ship today?"], Step(runner.Get(started.Id), "ask").Questions!.Select(q => q.Text));
+    }
+
+    [Fact]
+    public async Task A_question_report_becomes_the_answer_steps_question()
+    {
+        Define(("plan", "agent"), ("ask", "answer"), ("build", "agent"));
+        var release = Path.Combine(_cli.Directory, "release");
+        _cli.ScriptRuns([BlockUntilFile(release), ResultEvent(), Exit(0)], [ResultEvent(), Exit(0)]);
+        var runner = Runner();
+        var started = await runner.Start("wf");
+        await Until(() => _cli.Invocations().Count == 1, "step launch");
+        await ReportFromStep(runner, started.Id, 0, "question", "which database?");
+        File.WriteAllText(release, "go");
+        await UntilState(runner, started.Id, "needs_you");
+
+        await runner.Review(started.Id, "approve", null);
+        await Until(() => runner.Get(started.Id).CurrentStepId == "ask", "answer step");
+
+        Assert.Equal(["which database?"], Step(runner.Get(started.Id), "ask").Questions!.Select(q => q.Text));
+    }
+
+    [Fact]
+    public async Task An_answer_step_refuses_approve_and_bad_answers_and_stays_parked()
+    {
+        Define(("plan", "agent"), ("ask", "answer"), ("build", "agent"));
+        _cli.ScriptRuns([Stdout(Say(AskOutput)), ResultEvent(), Exit(0)], [ResultEvent(), Exit(0)]);
+        var runner = Runner();
+        var started = await runner.Start("wf");
+        await UntilState(runner, started.Id, "needs_you");
+
+        var approve = await Assert.ThrowsAsync<BridgeException>(() => runner.Review(started.Id, "approve", "ok"));
+        var tooMany = Assert.Throws<BridgeException>(() => runner.Answer(started.Id, ["a", "b", "c"], null));
+        var tooLong = Assert.Throws<BridgeException>(() => runner.Answer(started.Id, [new string('a', StepQuestions.MaxAnswerChars + 1)], null));
+
+        Assert.Equal(409, approve.Status);
+        Assert.Equal(400, tooMany.Status);
+        Assert.Equal(400, tooLong.Status);
+        Assert.Equal("needs_you", runner.Get(started.Id).State);
+        Assert.Null(Step(runner.Get(started.Id), "ask").Answers);
+    }
+
+    [Fact]
+    public async Task Answers_are_refused_when_the_run_is_not_waiting_on_an_answer_step()
+    {
+        Define(("build", "agent"), ("check", "review"));
+        _cli.Script(ResultEvent(), Exit(0));
+        var runner = Runner();
+        var started = await runner.Start("wf");
+        await UntilState(runner, started.Id, "needs_you");
+
+        var error = Assert.Throws<BridgeException>(() => runner.Answer(started.Id, ["x"], null));
+
+        Assert.Equal(409, error.Status);
+    }
+
+    [Fact]
+    public async Task Sending_an_answer_step_back_reruns_the_asking_step_and_clears_its_old_questions()
+    {
+        Define(("plan", "agent"), ("ask", "answer"), ("build", "agent"));
+        _cli.ScriptRuns([Stdout(Say(AskOutput)), ResultEvent(), Exit(0)], [Stdout(Say("now clear")), ResultEvent(), Exit(0)], [ResultEvent(), Exit(0)]);
+        var runner = Runner();
+        var started = await runner.Start("wf");
+        await UntilState(runner, started.Id, "needs_you");
+
+        await runner.Review(started.Id, "sendBack", "postgres, and rethink the plan");
+        await UntilState(runner, started.Id, "done");
+        var finished = runner.Get(started.Id);
+
+        Assert.Contains("postgres, and rethink the plan", Args(_cli.Invocations()[1]));
+        Assert.Null(Step(finished, "plan").Questions);
+        Assert.Equal("skipped", Step(finished, "ask").Status);
+    }
+
+    [Fact]
+    public async Task A_resent_asking_step_parks_the_answer_step_again_with_its_new_questions()
+    {
+        Define(("plan", "agent"), ("ask", "answer"), ("build", "agent"));
+        _cli.ScriptRuns([Stdout(Say(AskOutput)), ResultEvent(), Exit(0)], [Stdout(Say("```questions\\n- Ship today?\\n```")), ResultEvent(), Exit(0)], [ResultEvent(), Exit(0)]);
+        var runner = Runner();
+        var started = await runner.Start("wf");
+        await UntilState(runner, started.Id, "needs_you");
+
+        await runner.Review(started.Id, "sendBack", "rethink");
+        await Until(() => _cli.Invocations().Count == 2, "asker rerun");
+        await UntilState(runner, started.Id, "needs_you");
+        var reparked = Step(runner.Get(started.Id), "ask");
+
+        Assert.Equal("needs_you", reparked.Status);
+        Assert.Equal(["Ship today?"], reparked.Questions!.Select(q => q.Text));
+        Assert.Null(reparked.Answers);
+    }
+
+    [Fact]
+    public async Task A_redo_of_the_next_step_still_gets_the_answers()
+    {
+        Define(("plan", "agent"), ("ask", "answer"), ("build", "agent"));
+        _cli.ScriptRuns([Stdout(Say(AskOutput)), ResultEvent(), Exit(0)], [ResultEvent(), Exit(0)], [ResultEvent(), Exit(0)]);
+        var runner = Runner();
+        var started = await runner.Start("wf");
+        await UntilState(runner, started.Id, "needs_you");
+        runner.Answer(started.Id, ["use postgres"], null);
+        await UntilState(runner, started.Id, "done");
+
+        await runner.Redo(started.Id, "build", "shorter", null);
+        await Until(() => _cli.Invocations().Count == 3, "redo launch");
+        await UntilState(runner, started.Id, "done");
+
+        Assert.Contains("use postgres", Args(_cli.Invocations()[2]));
+    }
+
+    private static WorkflowStep AnswerStep(string id) => new() { Id = id, Slug = id, Kind = StepAgents.AnswerKind, Prompt = "" };
+
+    [Theory]
+    [InlineData(StepAgents.New)]
+    [InlineData(StepAgents.Continue)]
+    public async Task The_next_step_gets_the_answers_in_new_and_continue_mode(string mode)
+    {
+        _session = "sess-1";
+        DefineSteps(Agent("plan", StepAgents.New), AnswerStep("ask"), Agent("build", mode));
+        _cli.ScriptRuns([Stdout(Say(AskOutput)), ResultEvent(), Exit(0)], [ResultEvent(), Exit(0)]);
+        var runner = Runner();
+        var started = await runner.Start("wf");
+        await UntilState(runner, started.Id, "needs_you");
+
+        runner.Answer(started.Id, ["use postgres", "yes"], null);
+        await UntilState(runner, started.Id, "done");
+
+        var next = string.Join("\n", ArgList(_cli.Invocations()[1]));
+        Assert.Contains("A: use postgres", next);
+        Assert.Contains("A: yes", next);
+    }
+
+    [Fact]
+    public async Task A_codex_step_asks_through_a_questions_block_without_claude_flags()
+    {
+        var provider = AddProvider(new JsonObject { ["label"] = "Codex", ["kind"] = "cli", ["adapter"] = "codex" });
+        var plan = Agent("plan", StepAgents.New);
+        plan.Provider = provider;
+        DefineSteps(plan, AnswerStep("ask"), Agent("build", StepAgents.New));
+        var said = "{\"type\":\"item.completed\",\"item\":{\"type\":\"agent_message\",\"text\":\"" + AskOutput + "\"}}";
+        _cli.ScriptRuns([Stdout(said), Exit(0)], [ResultEvent(), Exit(0)]);
+        var runner = Runner();
+
+        var started = await runner.Start("wf");
+        await UntilState(runner, started.Id, "needs_you");
+        var asking = ArgList(_cli.Invocations()[0]);
+
+        Assert.Equal("ask", runner.Get(started.Id).CurrentStepId);
+        Assert.Equal(["Which database?", "Keep the old API?"], Step(runner.Get(started.Id), "ask").Questions!.Select(q => q.Text));
+        Assert.Contains(asking, a => a.Contains("```questions"));
+        Assert.DoesNotContain("--disallowedTools", asking);
+        Assert.DoesNotContain("--mcp-config", asking);
+    }
+
+    [Fact]
+    public async Task Questions_and_answers_survive_a_bridge_restart()
+    {
+        Define(("plan", "agent"), ("ask", "answer"), ("build", "agent"));
+        _cli.ScriptRuns([Stdout(Say(AskOutput)), ResultEvent(), Exit(0)], [ResultEvent(), Exit(0)]);
+        var runner = Runner();
+        var started = await runner.Start("wf");
+        await UntilState(runner, started.Id, "needs_you");
+        await runner.Idle(started.Id);
+
+        var reborn = Runner();
+        var parked = reborn.Get(started.Id);
+        reborn.Answer(started.Id, ["use postgres"], null);
+        await UntilState(reborn, started.Id, "done");
+        await reborn.Idle(started.Id);
+
+        Assert.Equal("needs_you", parked.State);
+        Assert.Equal(2, Step(parked, "ask").Questions!.Count);
+        Assert.Contains("use postgres", Args(_cli.Invocations()[1]));
+        Assert.Equal(["use postgres", StepQuestions.NoAnswer], Step(Runner().Get(started.Id), "ask").Answers!);
+    }
+
+    [Fact]
+    public async Task A_run_view_returns_copies_of_the_questions_and_answers()
+    {
+        Define(("plan", "agent"), ("ask", "answer"), ("build", "agent"));
+        _cli.ScriptRuns([Stdout(Say(AskOutput)), ResultEvent(), Exit(0)], [ResultEvent(), Exit(0)]);
+        var runner = Runner();
+        var started = await runner.Start("wf");
+        await UntilState(runner, started.Id, "needs_you");
+        runner.Answer(started.Id, ["use postgres"], null);
+        await UntilState(runner, started.Id, "done");
+        var view = Step(runner.Get(started.Id), "ask");
+
+        view.Questions!.Clear();
+        view.Answers!.Clear();
+
+        var fresh = Step(runner.Get(started.Id), "ask");
+        Assert.Equal(2, fresh.Questions!.Count);
+        Assert.Equal(2, fresh.Answers!.Count);
+    }
+
+    private async Task CallStepTool(WorkflowRunner runner, string runId, int invocation, string tool, JsonObject arguments)
+    {
+        var args = ArgList(_cli.Invocations()[invocation]);
         var config = JsonNode.Parse(args[args.IndexOf("--mcp-config") + 1])!["mcpServers"]![WorkflowRunner.McpServerName]!;
         await runner.HandleMcp(runId, config["headers"]!["Authorization"]!.GetValue<string>(), new JsonObject
         {
             ["jsonrpc"] = "2.0", ["id"] = 1, ["method"] = "tools/call",
-            ["params"] = new JsonObject { ["name"] = "report_status", ["arguments"] = new JsonObject { ["status"] = status, ["note"] = note } },
+            ["params"] = new JsonObject { ["name"] = tool, ["arguments"] = arguments },
         });
     }
+
+    private Task ReportFromStep(WorkflowRunner runner, string runId, int invocation, string status, string note) =>
+        CallStepTool(runner, runId, invocation, "report_status", new JsonObject { ["status"] = status, ["note"] = note });
 
     [Fact]
     public async Task A_step_that_reports_blocked_waits_for_the_user_and_approve_continues()
@@ -992,7 +1253,7 @@ public sealed class WorkflowRunnerTests : IDisposable
         File.WriteAllText(release, "go");
         await UntilState(runner, started.Id, "done");
 
-        Assert.Equal(["pause", "stop", "propose_redo", "report_status"], listed["result"]!["tools"]!.AsArray().Select(t => t!["name"]!.GetValue<string>()));
+        Assert.Equal(["pause", "stop", "propose_redo", "report_status", "ask_questions"], listed["result"]!["tools"]!.AsArray().Select(t => t!["name"]!.GetValue<string>()));
         Assert.False(proposed["result"]!["isError"]!.GetValue<bool>());
         Assert.False(paused["result"]!["isError"]!.GetValue<bool>());
         Assert.True(unknown["result"]!["isError"]!.GetValue<bool>());

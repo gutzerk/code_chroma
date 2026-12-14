@@ -8,6 +8,7 @@ import {
   STATUS_META,
   isFinished,
   stepPosition,
+  waitsForAnswers,
   type PanelLayout,
 } from "./runControls";
 import type { Run, StepRecord, WorkflowDef } from "./types";
@@ -52,10 +53,11 @@ function runName(run: Run, workflow: WorkflowDef | undefined): string {
   return workflow?.name ?? run.workflowId;
 }
 
-function stageText(run: Run): string {
+function stageText(run: Run, workflow?: WorkflowDef): string {
   const { index, total } = stepPosition(run);
   if (run.state === "stopped") return `Stopped at ${index} of ${total}`;
   if (run.state === "done") return "Done";
+  if (waitsForAnswers(run, workflow)) return `Waiting for your answers · step ${index} of ${total}`;
   return `${RUN_STATE_TEXT[run.state]} · step ${index} of ${total}`;
 }
 
@@ -95,7 +97,7 @@ function ActiveCard({
           )}
         </span>
         <span className="wf-run-stage" style={{ color: run.state === "running" ? undefined : RUN_STATE_COLOR[run.state] }}>
-          {stageText(run)}
+          {stageText(run, workflow)}
         </span>
         <SegmentBar steps={run.steps} label={`Progress of ${run.id}`} slugOf={(id) => workflow?.steps.find((s) => s.id === id)?.slug ?? id} />
         <Attempts run={run} />

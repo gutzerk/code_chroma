@@ -9,6 +9,9 @@ const NO_RUNS: Run[] = [];
 const HIGHLIGHT_MS = 1600;
 
 export type WorkflowView = "runs" | "all";
+/** What the user typed into an answer step's form, kept outside the component so a re-render or re-mount keeps it. */
+export type AnswerDraft = { answers: string[]; note: string };
+const NO_DRAFTS: Record<string, AnswerDraft> = {};
 /** `create` is the New workflow chooser (with an agent or by hand). */
 export type WorkflowDialog = { kind: "run"; workflow?: WorkflowDef } | { kind: "create" } | { kind: "editor"; workflow?: WorkflowDef } | null;
 
@@ -26,6 +29,18 @@ class WorkflowStore extends Store {
   private highlightTimer: ReturnType<typeof setTimeout> | null = null;
   private view: WorkflowView = "runs";
   private dialog: WorkflowDialog = null;
+  private drafts = NO_DRAFTS;
+
+  getDrafts = (): Record<string, AnswerDraft> => this.drafts;
+
+  /** Stores (or with null drops) the typed answers for `runId:stepId`; drafts survive a reset, so a reconnect keeps them. */
+  setDraft = (key: string, draft: AnswerDraft | null): void => {
+    const next = { ...this.drafts };
+    if (draft) next[key] = draft;
+    else delete next[key];
+    this.drafts = next;
+    this.emit();
+  };
 
   getView = (): WorkflowView => this.view;
 
@@ -204,6 +219,11 @@ export function useHighlightedNodeId(): string | null {
   return useSyncExternalStore(workflowStore.subscribe, workflowStore.getHighlightedNodeId);
 }
 
+/** The typed answers for one answer step, or undefined before the user typed anything. */
+export function useAnswerDraft(key: string): AnswerDraft | undefined {
+  return useSyncExternalStore(workflowStore.subscribe, () => workflowStore.getDrafts()[key]);
+}
+
 export function useWorkflowError(): string | null {
   return useSyncExternalStore(workflowStore.subscribe, workflowStore.getError);
 }
@@ -334,6 +354,8 @@ export function workflowActions(client: EngineClient) {
       steer(() => client.resumeRunFrom(runId, stepId)),
     review: (runId: string, decision: ReviewDecision, note?: string) =>
       steer(() => client.reviewRun(runId, decision, note)),
+    answer: (runId: string, answers: string[], note?: string) =>
+      steer(() => client.answerRun(runId, answers, note)),
     message: (runId: string, target: string, text: string) =>
       steer(async () => {
         await client.sendRunMessage(runId, target, text);

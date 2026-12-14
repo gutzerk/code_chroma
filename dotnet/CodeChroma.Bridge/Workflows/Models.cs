@@ -7,7 +7,7 @@ public sealed class WorkflowStep
 {
     public string Id { get; set; } = "";
     public string Slug { get; set; } = "";
-    public string Kind { get; set; } = "agent";
+    public string Kind { get; set; } = StepAgents.AgentKind;
     public string Prompt { get; set; } = "";
     public string? Skill { get; set; }
     /// <summary>new, handoff, continue or continue:&lt;stepId&gt;; null only before <see cref="StepAgents.Normalize"/>.</summary>
@@ -28,6 +28,9 @@ public sealed class WorkflowStep
     public bool ShowDiff { get; set; }
     public bool ShowSummary { get; set; }
     public string? SendBackTo { get; set; }
+
+    /// <summary>On an answer step: the earlier agent step whose questions it shows; null is the nearest earlier agent step.</summary>
+    public string? AskFrom { get; set; }
     public WorkflowInput? Input { get; set; }
 }
 
@@ -77,6 +80,12 @@ public sealed class StepRecord
     /// <summary>What the user wrote when approving this gate step; the next agent step gets it in its prompt (<see cref="ReviewNotes"/>).</summary>
     public string? ReviewNote { get; set; }
 
+    /// <summary>The questions an agent step listed (ask_questions or a questions block), or an answer step's copy of them.</summary>
+    public List<StepQuestion>? Questions { get; set; }
+
+    /// <summary>On an answer step: the user's answer to each of <see cref="Questions"/>, in order.</summary>
+    public List<string>? Answers { get; set; }
+
     /// <summary>The step whose session this step resumed (forked), when it did.</summary>
     public string? ResumedFrom { get; set; }
 
@@ -92,6 +101,13 @@ public sealed class StepReport
 {
     public string Status { get; set; } = "";
     public string Note { get; set; } = "";
+}
+
+/// <summary>One question an agent step left for the user, with optional suggested answers.</summary>
+public sealed class StepQuestion
+{
+    public string Text { get; set; } = "";
+    public List<string>? Options { get; set; }
 }
 
 /// <summary>Token counts of a step's session as its CLI transcript reports them; context = input + cache read + cache creation.</summary>
@@ -110,6 +126,10 @@ public sealed class StepUsage
 /// <summary>The per-step agent modes and how a continue step finds its source.</summary>
 public static class StepAgents
 {
+    public const string AgentKind = "agent";
+    public const string ReviewKind = "review";
+    public const string AnswerKind = "answer";
+
     public const string New = "new";
     public const string Handoff = "handoff";
     public const string Continue = "continue";
@@ -140,15 +160,25 @@ public static class StepAgents
         if (agent == Continue) return NearestAgentBefore(def, index);
         if (agent is null || !agent.StartsWith(ContinuePrefix, StringComparison.Ordinal)) return -1;
         var id = agent[ContinuePrefix.Length..];
-        return def.Steps.FindIndex(0, index, s => s.Id == id && s.Kind == "agent");
+        return def.Steps.FindIndex(0, index, s => s.Id == id && s.Kind == AgentKind);
     }
 
     /// <summary>The index of the last agent step before <paramref name="index"/>, or -1.</summary>
     public static int NearestAgentBefore(WorkflowDef def, int index)
     {
         for (var i = index - 1; i >= 0; i--)
-            if (def.Steps[i].Kind == "agent") return i;
+            if (def.Steps[i].Kind == AgentKind) return i;
         return -1;
+    }
+
+    /// <summary>Whether a step of <paramref name="kind"/> waits on the user instead of running an agent (review or answer).</summary>
+    public static bool WaitsForUser(string? kind) => kind is ReviewKind or AnswerKind;
+
+    /// <summary>The index of the agent step an answer step at <paramref name="index"/> asks from, or -1.</summary>
+    public static int AskerIndex(WorkflowDef def, int index)
+    {
+        var from = def.Steps[index].AskFrom;
+        return from is null ? NearestAgentBefore(def, index) : def.Steps.FindIndex(0, index, s => s.Id == from && s.Kind == AgentKind);
     }
 
     /// <summary>Every step's chain length in one forward pass (a source always comes before the step that continues it).</summary>

@@ -1,5 +1,18 @@
 # Changelog
 
+## [1.23.0](https://github.com/gutzerk/code_chroma/compare/v1.22.0...v1.23.0) (2026-12-16)
+
+
+### Features
+
+* **workflows:** answer step that collects the agent's questions and passes the answers on ([0fe6bda](https://github.com/gutzerk/code_chroma/commit/0fe6bda5474ec03f42902e78f846f2d65348fa81))
+
+
+### Bug Fixes
+
+* **agents:** fullscreen prompt navigator matches repeated prompts and returns on a miss ([bf73c5b](https://github.com/gutzerk/code_chroma/commit/bf73c5b4d30b24b0eadab1154a4b5875d41fce9f))
+* **bridge:** stop ps polling for hooked agents and exit when the shell dies ([d2ecf75](https://github.com/gutzerk/code_chroma/commit/d2ecf75bdb41a626b7a07ec9d707ba79f3be0a70))
+
 ## [1.22.0](https://github.com/gutzerk/code_chroma/compare/v1.21.1...v1.22.0) (2026-12-11)
 
 

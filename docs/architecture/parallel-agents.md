@@ -584,7 +584,9 @@ branch through an agent attached to it (`_guard_shared_worktree`, keyed off `Age
   and evaluation stops at the first match; each region's text, lower-cased text and lines are sliced
   once per screen). `visible_working` is accepted for herdr compatibility but unused. The poller
   re-runs the rules only when `ScreenTap.Generation` (bumped by every feed/resize), the title, the
-  progress or the foreground process changed; the cached verdict still goes through
+  progress or the foreground process changed (the `ps` foreground probe is cached 5 s and skipped
+  once a session is hooked, since hook status wins anyway; it costs two forks per refresh and
+  endpoint scanners inspect every exec); the cached verdict still goes through
   `StatusDetector.Settle` each poll, so the time-based gates keep running. The screen is the whole **rendered**
   screen (`tail_lines = 200`, `terminal/screen_tap.py` / `ScreenTap.cs`), so a dialog is read by
   its structure (prompt box between two `─` rules, footer after the last rule) rather than by a

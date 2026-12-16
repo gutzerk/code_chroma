@@ -3,8 +3,11 @@ using System.Diagnostics;
 namespace CodeChroma.Bridge.Terminal;
 
 /// <summary>The command attached to a PTY's foreground, so a nested vim is not read as an agent state (screen_tap.py foreground_process).</summary>
-public sealed class ForegroundProcess(int childPid, Func<IReadOnlyList<string>, string?>? ps = null, double cacheSeconds = 1.0)
+public sealed class ForegroundProcess(int childPid, Func<IReadOnlyList<string>, string?>? ps = null, double cacheSeconds = 5.0)
 {
+    /// <summary>Each refresh forks `ps` twice and security scanners inspect every exec, so the probe runs rarely.</summary>
+    public const double DefaultCacheSeconds = 5.0; // keep in step with the constructor default
+
     private readonly Func<IReadOnlyList<string>, string?> _ps = ps ?? RunPs;
     private readonly object _gate = new();
     private string? _name;

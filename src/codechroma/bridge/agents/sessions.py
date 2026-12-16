@@ -202,7 +202,12 @@ class AgentSession(AgentSessionPort):
         if self.exit_code is not None:
             return False
         tap = self._tap
-        process = tap.foreground_process(self._pty.master_fd, time.monotonic())
+        # Hooked sessions take their status from hooks, so the ps probe is skipped.
+        process = (
+            None
+            if self._state.hooked
+            else tap.foreground_process(self._pty.master_fd, time.monotonic())
+        )
         key = (tap.generation, tap.title, tap.progress, process)
         with self._detector_lock:
             # The rules only run when the screen, title, progress or process changed.

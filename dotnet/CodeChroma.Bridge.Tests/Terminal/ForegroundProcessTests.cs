@@ -41,6 +41,22 @@ public class ForegroundProcessTests
     }
 
     [Fact]
+    public async Task Default_cache_window_probes_once_in_five_seconds()
+    {
+        var calls = 0;
+        var probe = new ForegroundProcess(100, args => { Interlocked.Increment(ref calls); return args.Contains("tpgid=") ? "7" : "vim"; });
+        var start = DateTime.UtcNow;
+
+        probe.Current(start);
+        await Task.Delay(200);
+        probe.Current(start.AddSeconds(4));
+        probe.Current(start.AddSeconds(4.5));
+        await Task.Delay(200);
+
+        Assert.Equal(2, calls);
+    }
+
+    [Fact]
     public async Task Current_refreshes_off_thread_and_caches()
     {
         var calls = 0;

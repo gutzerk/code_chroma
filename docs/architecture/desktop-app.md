@@ -32,7 +32,9 @@ Logic is UI-free in `CodeChroma.Shell`; `CodeChroma.Shell.App` only renders.
 
 - `ShellController` drives `BridgeRegistry` -> `TabModel` -> `IShellUi.Navigate`. One `WebView.Avalonia`
   per tab loads `http://127.0.0.1:<port>/` (repo tab, no `workspace` param) or `/?workspace=pr-<n>` (PR tab) from that tab's bridge.
-- `Bridge/BridgeManager` launches `codechroma-bridge --repo-path <repo> --port <n>` (`BridgeCli`) and probes
+- `Bridge/BridgeManager` launches `codechroma-bridge --repo-path <repo> --port <n> --parent-pid <shell pid>` (`BridgeCli`;
+  the bridge's `ParentWatchdog` stops the host, and so its agent PTYs, within ~2 s of the shell dying, so a crashed or
+  `kill -9`'d shell leaves no orphan bridge on macOS/Linux) and probes
   `/health`. **One bridge process per repo, permanently**: switching the opened repo respawns it. A PR
   workspace opened from the canvas is a *workspace tab* sharing its repo tab's bridge and never
   owns it; closing it leaves the repo tab running. Bridges join a KILL_ON_JOB_CLOSE Job Object on Windows,
@@ -250,7 +252,7 @@ The fast process-diagram path needs a 162 MB ONNX model; it is not in the instal
 
 The C# bridge replaces the Python one in the shipped app. Known, owner-confirmed differences (plan 017 table A):
 summaries are offline-only (no Claude call), the graph is in-memory (no `graph.db`), PR happy path needs `gh`,
-nested-process foreground probing (`Terminal/ForegroundProcess.cs`: `ps -o tpgid=` then `ps -o comm=`, cached 1 s off-thread) works on macOS/Linux only and is a no-op on Windows (ConPTY has no `tcgetpgrp`; the detector then applies no process filter, so a nested vim there can still read as an agent state), and execution tracing capture stays Python (`sys.monitoring`; C#
+nested-process foreground probing (`Terminal/ForegroundProcess.cs`: `ps -o tpgid=` then `ps -o comm=`, cached 5 s off-thread, and skipped entirely for sessions whose status comes from Claude Code hooks) works on macOS/Linux only and is a no-op on Windows (ConPTY has no `tcgetpgrp`; the detector then applies no process filter, so a nested vim there can still read as an agent state), and execution tracing capture stays Python (`sys.monitoring`; C#
 only plays traces back). Everything else (graph, canvas, recipes, diffs, agents, PRs, epics, PTY, skill/LLM runners,
 branches, traces, settings, patterns, impact/review, plain wiki, the first-open c1/patterns bootstrap, `dependency-digest.json` and every watcher event) is ported. Agent questions (`/mcp/` `ask_user`, the `question` canvas element and `/repos/{id}/questions/*` routes) are ported ([`ai-questions.md`](ai-questions.md)) including the `AskUserQuestion` PreToolUse hook: the bridge binary is the hook (`codechroma-bridge ask-user-question`, registered through `--settings` next to the session-tracking hook), so no Python is needed. Workflow runs (steerable stop/pause/breakpoints, [`workflows.md`](workflows.md)) exist only in the C# bridge; the Python bridge has no mirror yet; the wiki-general generate/update port is done (all nine routes plus the pipeline); what remains is a verification run against real Claude (plan 017 row 4); see
 [`engine.md`](engine.md) and [`graph-bridge-core.md`](graph-bridge-core.md).

@@ -47,6 +47,7 @@ public sealed class AgentSession : IAgentSessionPort, IDisposable
     private readonly StatusDetector _detector;
     private readonly PtyHost _pty;
     private readonly ForegroundProcess _foreground;
+    private readonly Func<int, ForegroundProcess> _foregroundFactory;
     private readonly AgentStatusState _state = new();
     private readonly Action<AgentSession>? _exited;
     private int? _exitCode;
@@ -65,9 +66,10 @@ public sealed class AgentSession : IAgentSessionPort, IDisposable
     /// <summary>Erases xterm's scrollback (and the tap's history) but not the visible screen.</summary>
     public const string ClearScrollback = "\u001b[3J";
 
-    public AgentSession(string agentId, PtyLaunch launch, string kind = "claude", string? banner = null, Action<AgentSession>? onExit = null, ClearWatch? clear = null, Action<AgentSession>? onClear = null)
+    public AgentSession(string agentId, PtyLaunch launch, string kind = "claude", string? banner = null, Action<AgentSession>? onExit = null, ClearWatch? clear = null, Action<AgentSession>? onClear = null, Func<int, ForegroundProcess>? foreground = null)
     {
         AgentId = agentId;
+        _foregroundFactory = foreground ?? (pid => new ForegroundProcess(pid));
         _exited = onExit;
         _clear = clear;
         _cleared = onClear;
@@ -82,7 +84,7 @@ public sealed class AgentSession : IAgentSessionPort, IDisposable
             _pty = PtyHost.Start(launch, OnOutput, OnExit);
             if (banner is not null) _tap.Feed(banner);
         }
-        _foreground = new ForegroundProcess(_pty.Pid);
+        _foreground = _foregroundFactory(_pty.Pid);
     }
 
     public string AgentId { get; }
@@ -132,7 +134,8 @@ public sealed class AgentSession : IAgentSessionPort, IDisposable
     public bool PollStatus()
     {
         if (!IsAlive) return false;
-        var key = (Generation: _tap.Generation, Title: _tap.Title, Progress: _tap.Progress, Process: _foreground.Current());
+        // hooked sessions take their status from hooks, so the ps probe (two forks) is skipped
+        var key = (Generation: _tap.Generation, Title: _tap.Title, Progress: _tap.Progress, Process: _state.Hooked ? null : _foreground.Current());
         lock (_detectorGate)
         {
             // the rules only run when the screen, title, progress or process changed; the hysteresis still runs every poll

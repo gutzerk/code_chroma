@@ -128,6 +128,9 @@ ProcessDiagramRoutes.Map(app);
 MessageRoutes.Map(app);
 if (Environment.GetEnvironmentVariable("codechroma_MODEL_WARMUP")?.Trim() == "1") _ = Task.Run(() => app.Services.GetRequiredService<DiagramContext>().WarmModelAsync());
 
+if (cli.ParentPid is { } parentPid)
+    _ = ParentWatchdog.Start(parentPid, () => app.Lifetime.StopApplication());
+
 app.Run();
 return 0;
 

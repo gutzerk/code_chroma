@@ -176,7 +176,7 @@ class TerminalConfig(_Config):
     pty_default_rows: int = 30
     pty_default_cols: int = 120
     read_chunk_size: int = 4096
-    process_cache_seconds: float = 1.0
+    process_cache_seconds: float = 5.0
     # close() escalation: SIGTERM grace before SIGKILL, then the wait that reaps the exit code.
     close_grace_seconds: float = 0.2
     kill_wait_seconds: float = 1.0
